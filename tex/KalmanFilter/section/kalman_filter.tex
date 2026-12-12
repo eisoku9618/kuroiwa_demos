@@ -144,10 +144,29 @@ $10^\circ+0.1\,\mathrm{s}\times(3.1-0.1)^\circ/\mathrm{s}=10.3^\circ$ となる�
 非対角成分は二つのずれの共分散である．各成分の平均がゼロでも，共分散がゼロになるとは限らない．
 共分散がゼロのとき，$w_\alpha$ と $w_b$ は「無相関」であるという．
 
-\topic{一軸の例から一般の線形モデルへ}
-状態を $n$ 成分，観測を $m$ 成分へ増やしても，「前の状態と入力から次の状態を作る」
-「状態から観測できる量を取り出す」という流れは同じである．行列は時刻ごとに変わってよい．
-入力を $\ell$ 成分とすると，$F_k$ は $n\times n$，$B_k$ は $n\times\ell$，
+\topic[%
+  \begingroup
+  \setlength{\fboxsep}{11pt}%
+  \colorbox{rust!7}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{%
+    {\large\sffamily\bfseries\color{rust}同じ状態を「観測」と「予測」の二つの視点で見る}\par\smallskip
+    \begin{minipage}[t]{.48\linewidth}
+      \textcolor{rust}{\sffamily\bfseries 01　観測}\quad 今，何が測れるか\par
+      \textcolor{rust}{今の状態 $\longrightarrow$ 今の観測値}\par
+      静止中は加速度計から傾きが分かるが，\\
+      ジャイロのバイアスは直接測れない．
+    \end{minipage}\hfill
+    \begin{minipage}[t]{.48\linewidth}
+      \textcolor{rust}{\sffamily\bfseries 02　予測}\quad 次にどう変わるか\par
+      \textcolor{rust}{今の状態と入力 $\longrightarrow$ 次の状態}\par
+      ジャイロの読みからバイアスを引き，その角速度を積分して次の角度を求める．
+    \end{minipage}\par\medskip
+    {\color{rust!40}\hrule}\medskip
+    予測した角度と，同じ時刻に観測した角度との差を手がかりに，角度とバイアスを補正する．%
+  }}\par\endgroup\bigskip
+]{一軸の例から一般の線形モデルへ}
+状態や観測の成分が増えても，この二つの見方は変わらない．
+状態を $n$ 成分，観測を $m$ 成分，入力を $\ell$ 成分とする．行列は時刻ごとに変わってよく，
+$F_k$ は $n\times n$，$B_k$ は $n\times\ell$，
 $H_{k+1}$ は $m\times n$ となる．
 
 \stephead{状態方程式と観測方程式}

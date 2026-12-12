@@ -27,10 +27,11 @@
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{.4em}
 \raggedbottom
-\newcommand{\topic}[1]{%
+\newcommand{\topic}[2][]{%
   \clearpage\refstepcounter{section}%
-  \pdfbookmark[2]{\thesection\space #1}{topic.\thesection}%
-  {\sffamily\bfseries\LARGE\color{ink}\textcolor{sea}{\ifnum\value{section}<10 0\fi\thesection}\enspace #1\par}\medskip}
+  \pdfbookmark[2]{\thesection\space #2}{topic.\thesection}%
+  #1%
+  {\sffamily\bfseries\LARGE\color{ink}\textcolor{sea}{\ifnum\value{section}<10 0\fi\thesection}\enspace #2\par}\medskip}
 \newcommand{\stephead}[1]{\par\addvspace{.85em}{\large\sffamily\bfseries\color{sea}#1\par}\nopagebreak}
 \newcommand{\note}[2]{\par\medskip
   \begingroup\setlength{\fboxsep}{10pt}%
