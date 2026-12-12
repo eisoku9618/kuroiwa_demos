@@ -355,17 +355,17 @@ $P^->0$ のとき，分子と分母を $P^-R$ で割ると，分散の逆数が�
  P^+(K)=4(1-K)^2+16K^2=20K^2-8K+4=20(K-0.2)^2+3.2 .
 \]
 {\centering
-\begin{tikzpicture}[x=11cm,y=.16cm,font=\small]
+\begin{tikzpicture}[x=5.8cm,y=.18cm,font=\small]
   \draw[slate,->] (0,0)--(1.06,0) node[right]{ゲイン $K$};
   \draw[slate,->] (0,0)--(0,18);
-  \node[anchor=west,slate] at (.02,16) {更新後の誤差分散 $P^+(K)$ [$\mathrm{deg}^2$]};
+  \node[anchor=east,align=right,slate] at (-.03,16) {更新後の誤差分散\\$P^+(K)$ [$\mathrm{deg}^2$]};
   \foreach \gain/\var/\shade in {0/4/ink,.2/3.2/sea,1/16/rust}{
     \draw[\shade,densely dashed] (\gain,0)--(\gain,\var);
     \node[below,\shade] at (\gain,0) {$\pgfmathprintnumber{\gain}$};
   }
   \draw[sea,line width=1.3pt,domain=0:1,samples=61] plot (\x,{20*(\x-.2)^2+3.2});
   \fill[ink] (0,4) circle (3pt) node[left=3pt]{予測のみ $4$};
-  \fill[rust] (1,16) circle (3pt) node[left=4pt]{観測のみ $16$};
+  \fill[rust] (1,16) circle (3pt) node[right=4pt]{観測のみ $16$};
   \draw[sea] (.2,3.2)--(.25,8.6)--(.29,8.6) node[right]{最小 $3.2$};
   \fill[sea] (.2,3.2) circle (3pt);
 \end{tikzpicture}
