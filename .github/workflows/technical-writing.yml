@@ -1,0 +1,34 @@
+name: Technical writing
+
+on:
+  pull_request:
+    paths: ['**.tex', '**.md', 'tools/*writing*.py', '.github/workflows/technical-writing.yml']
+  push:
+    branches: [master]
+    paths: ['**.tex', '**.md', 'tools/*writing*.py', '.github/workflows/technical-writing.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the shared guide and review rules
+        run: python3 -B -m unittest discover -s tools
+      - name: Review Markdown and LaTeX articles
+        run: |
+          python3 -B tools/review_writing.py > "$RUNNER_TEMP/review.txt"
+          tail -n1 "$RUNNER_TEMP/review.txt" >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          cat docs/technical-writing.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: writing-review
+          path: ${{ runner.temp }}/review.txt
+          if-no-files-found: error
