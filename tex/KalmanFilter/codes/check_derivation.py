@@ -6,10 +6,12 @@ from numpy.testing import assert_allclose
 
 def check_roll():
     """Use matrix updates independently of the component equations in the roll example."""
-    dt = 0.002
+    dt = 0.01
+    bandwidth = 1 / (2 * dt)  # ideal non-overlapping interval averages
     F = np.array([[1, -dt], [0, 1]])
-    Q = np.diag([0.001, 0.003]) * dt
-    R = 1000.0
+    # Xsens MTi-1 one-sided noise densities. Bias diffusion is an assumption.
+    Q = np.diag([(dt * np.deg2rad(0.003))**2 * bandwidth, 1e-10 * dt])
+    R = (70e-6)**2 * bandwidth
     P = np.zeros((2, 2))
     for step in range(1, 50001):
         prior = F @ P @ F.T + Q
@@ -17,15 +19,17 @@ def check_roll():
         K = prior[:, 0] / S
         P = prior - S * np.outer(K, K)
         if step == 1:
+            assert_allclose(K, [5.595e-5, 0], rtol=1e-4)
             assert_allclose(P, np.diag([Q[0, 0] * R / S, Q[1, 1]]))
         if step == 2:
+            assert_allclose(K, [1.119e-4, -4.081e-8], rtol=2e-4)
             assert_allclose(prior[0, 1], -dt * Q[1, 1])
             assert_allclose(P[1, 1], 2 * Q[1, 1] - prior[0, 1]**2 / S)
-        if step % 500 == 0 and step <= 17500:
-            print(f"({step // 500},{P[0, 0]:.6f})", end=" ")
+        if step % 100 == 0 and step <= 2000:
+            print(f"({step // 100},{P[0, 0]*1e9:.5f})", end=" ")
     print()
-    assert_allclose(P, [[0.558269, -0.077438], [-0.077438, 0.021628]], atol=5e-7)
-    assert_allclose(K, [5.58269e-4, -7.74380e-5], rtol=1e-6)
+    assert_allclose(P * 1e9, [[2.39318, -0.492551], [-0.492551, 0.485874]], atol=5e-6)
+    assert_allclose(K, [0.00976809, -0.00201041], rtol=2e-6)
 
 
 def check_bias():
