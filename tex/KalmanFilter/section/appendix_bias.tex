@@ -1,0 +1,144 @@
+\partmark{付録 C　バイアスの変動と減衰}
+\topic{バイアスの変動と減衰を分ける}\label{sec:drift}
+式\eqref{eq:noisy}の $\eta_b$ は予測の不確かさを増やす．一方，$\rho$ は予測の中心を動かす．
+この二つを独立に選べることは，連続時間のモデルから分かる．
+
+\stephead{バイアスの時間微分に雑音を入れる}
+ゼロへ戻る強さを $\lambda\ge0$ とし，$\dot b=-\lambda b+w_b(t)$ とする．
+$w_b$ はバイアスを揺らす駆動雑音である．まず，両辺に $e^{\lambda t}$ を掛ける．
+\begin{align*}
+ e^{\lambda t}w_b(t)&=e^{\lambda t}\dot b+\lambda e^{\lambda t}b
+ =\frac{d}{dt}\bigl(e^{\lambda t}b(t)\bigr),\\
+ \int_{t_k}^{t_k+d}e^{\lambda t}w_b(t)\,dt
+ &=e^{\lambda(t_k+d)}b_{k+1}-e^{\lambda t_k}b_k .
+\end{align*}
+両辺を $e^{\lambda(t_k+d)}$ で割り，$s=t-t_k$ と置いて積分区間をずらす．
+\[
+ b_{k+1}=\underbrace{e^{-\lambda d}}_{\rho}b_k+
+ \underbrace{\int_0^d e^{-\lambda(d-s)} w_b(t_k+s)\,ds}_{\eta_b} .
+\]
+
+\stephead{一区間に加わる分散を求める}
+$w_b$ を平均ゼロの白色雑音とし，強度行列を $S_b$ とする．
+時刻の異なる雑音は無相関で，$\mathbb E[w_b(t)w_b(s)\T]=S_b\delta(t-s)$ と書ける．
+ここで $\delta$ は積分の中で同じ時刻の項だけを取り出すディラックのデルタである．
+$\kappa(s)=e^{-\lambda(d-s)}$ と略記すると，
+\begin{align*}
+ Q_b&=\mathbb E[\eta_b\eta_b\T]
+ =\int_0^d\!\!\int_0^d \kappa(s)\kappa(r)\,S_b\delta(s-r)\,dr\,ds\\
+ &=\int_0^d \kappa(s)^2 S_b\,ds
+ =\int_0^d e^{-2\lambda u}du\, S_b\qquad (u=d-s).
+\end{align*}
+$\lambda=0$ なら積分は $d$．$\lambda>0$ なら時定数 $\tau=1/\lambda$ を使って
+\[
+ \int_0^d e^{-2u/\tau}du
+ =\left[-\frac{\tau}{2}e^{-2u/\tau}\right]_0^d
+ =\frac{\tau}{2}(1-e^{-2d/\tau}).
+\]
+それぞれの積分値に $S_b$ を掛け，バイアスの残る割合 $\rho$ と並べて比べる．
+\begin{equation}\label{eq:drift}
+\begin{array}{lcc}
+  &\rho&Q_b\\[2pt]\hline
+  \text{ランダムウォーク}\quad(\lambda=0)&1&d S_b\\[3pt]
+  \text{一次の減衰}\quad(\lambda=1/\tau>0)&e^{-d/\tau}&
+             \dfrac{\tau}{2}(1-e^{-2d/\tau})S_b
+\end{array}
+\end{equation}
+減衰はゼロに戻るという事前の仮定であり，実際に一定のずれがあると過小評価の原因になる．
+
+\topic{区間内のバイアス変動が角度に及ぼす影響}
+式\eqref{eq:discreteQ}では区間の終わりに $\eta_b$ を加えた．ここでは一軸に戻り，
+区間の途中でバイアスが変化する場合と比較する．
+
+\stephead{二重積分の順序を入れ替える}
+07 で一区間の読みの雑音を $n_g$ と書いた．ここでは時々刻々のジャイロの雑音を $w_g(t)$，
+バイアスを変化させる雑音を $w_b(t)$ と書く．両者は独立な白色雑音で，強度をそれぞれ $s_g,s_b$ とする．
+区間の始まりを $t=0$ とし，$\dot\alpha=u-b-w_g$，$\dot b=w_b$ とする．
+まず $b(t)$ を積分し，角度の式に代入する．
+\begin{align*}
+ b(t)&=b(0)+\int_0^t w_b(s)\,ds,\\
+ \alpha(d)&=\alpha(0)+\int_0^d (u(t)-b(0))\,dt
+ -\int_0^d w_g(t)\,dt-\int_0^d\!\!\int_0^t w_b(s)\,ds\,dt .
+\end{align*}
+最後の積分の範囲は $0\le s\le t\le d$ である．先に $t$ を積分すれば，
+\[
+ \int_0^d\!\!\int_0^t w_b(s)\,ds\,dt
+ =\int_0^d\!\!\int_s^d w_b(s)\,dt\,ds=\int_0^d(d-s)w_b(s)\,ds .
+\]
+時刻 $s$ に加わったバイアスの変動は，残りの $d-s$ 秒間だけ角度に影響する．
+
+\stephead{角度とバイアスの交差項を求める}
+二つの式から雑音だけを取り出す．
+\[
+ \binom{\delta\alpha}{\delta b}=\int_0^d
+ \underbrace{\begin{pmatrix}-1&-(d-s)\\0&1\end{pmatrix}}_{L(s)}
+ \binom{w_g(s)}{w_b(s)}\,ds .
+\]
+前ページと同じ白色雑音の積分を使う．被積分行列は
+\[
+ L(s)\diag(s_g,s_b)L(s)\T
+ =\begin{pmatrix}-s_g&-(d-s)s_b\\0&s_b\end{pmatrix}
+  \begin{pmatrix}-1&0\\-(d-s)&1\end{pmatrix}.
+\]
+$\int_0^d (d-s)^j\,ds=d^{j+1}/(j+1)$ を各成分に適用すると，
+\begin{equation}\label{eq:exactQ}
+ Q_d=\int_0^d\begin{pmatrix}
+ s_g+(d-s)^2s_b&-(d-s)s_b\\
+ -(d-s)s_b&s_b
+ \end{pmatrix}ds
+ =\begin{pmatrix}
+ ds_g+\frac{d^3}{3}s_b&-\frac{d^2}{2}s_b\\
+ -\frac{d^2}{2}s_b&ds_b
+ \end{pmatrix}.
+\end{equation}
+したがって，独立な駆動雑音からでも離散化した $Q_d$ に非対角項が生じる．
+一回の角速度測定の分散 $\sigma_g^2$ に掛ける $d^2$ と，白色雑音の強度 $s_g$ に
+掛ける $d$ は区別する．
+\note{変動が加わる時刻を確かめる}{式\eqref{eq:discreteQ}では区間の終わりに変動を加えるため，その影響が角度に現れるのは次の区間である．
+式\eqref{eq:exactQ}では同じ区間の角度にも影響する．どちらもバイアスが変動するなら，右下にその分散が残る．}
+
+\topic{バイアスの変動をゼロと置くと何が起きるか}\label{sec:bias-check}
+初めにバイアスを正確に測れたとしても，その値がずっと正しいとは限らない．
+時間とともにバイアスが変わるのに，変動の分散をゼロにすると，観測からずれを直せるだろうか．
+
+\stephead{観測を止めて，一秒後の予測を比べる}
+一軸のバイアスの平均を $m_n$，分散を $p_n$ とする．初めは $m_0\ne0$，$p_0=0$ とし，
+一区間ごとに独立な平均ゼロの変動が加わるとする．その分散 $q_b$ は式\eqref{eq:discreteQ}の
+$Q_b$ のうち，この軸の対角成分である．式\eqref{eq:noisy}を繰り返すと，
+\begin{align*}
+ m_n&=\rho m_{n-1}=\rho^2m_{n-2}=\cdots=\rho^n m_0,\\
+ p_n&=\rho^2p_{n-1}+q_b=\rho^4p_{n-2}+(\rho^2+1)q_b
+ =q_b\sum_{i=0}^{n-1}\rho^{2i}.
+\end{align*}
+$\rho=1$ なら $p_n=nq_b$．$0<\rho<1$ なら等比数列の和より
+$p_n=q_b(1-\rho^{2n})/(1-\rho^2)$ である．
+
+MTi-1 の計算例と同じく $d=0.01$ 秒，変動を入れる場合は $q_b=10^{-12}\,(\mathrm{rad/s})^2$ とする．
+減衰の効果だけを比べるため，$q_b$ は変えずに式\eqref{eq:drift}の時定数を例として $\tau=1$ 秒とする．
+\begin{center}
+\renewcommand{\arraystretch}{1.4}
+\begin{tabular*}{.97\linewidth}{@{\extracolsep{\fill}}lcccc@{}}
+\hline
+設定 & $\rho$ & $q_b$ [$(\mathrm{rad/s})^2$] & $m_{100}/m_0$ & $p_{100}$ [$(\mathrm{rad/s})^2$]\\ \hline
+一定 & $1$ & $0$ & $1$ & $0$\\
+変動のみ & $1$ & $10^{-12}$ & $1$ & $10^{-10}$\\
+減衰のみ & $e^{-0.01}$ & $0$ & $0.3679$ & $0$\\
+変動と減衰 & $e^{-0.01}$ & $10^{-12}$ & $0.3679$ & $4.367\times10^{-11}$\\ \hline
+\end{tabular*}
+\end{center}
+減衰で平均が動いても，$q_b=0$ ならゼロから始めた分散は増えない．
+
+\stephead{角度を観測してもバイアスが直らない理由}
+今度は $\rho=1$ とし，初めから毎回角度を観測する．式\eqref{eq:one}の記号に戻り，
+バイアスの分散を $s$，角度との相互共分散を $c$，ゲインのバイアス成分を $K_b$ とする．
+初期値 $s=c=0$ から予測すると，
+\[
+ h=c-ds=0,\qquad j=s+q_b=q_b,\qquad K_b=\frac{h}{a+R}=0 .
+\]
+式\eqref{eq:one-update}より，更新後も相互共分散は
+$hR/(a+R)=0$，バイアスの分散は $j-h^2/(a+R)=q_b$ となる．
+次の予測では $h=-d q_b$ だから，$q_b>0$ なら二回目に補正が始まる．
+$q_b=0$ のままでは，何度繰り返しても $K_b=0$ である．
+
+\note{初期の不確かさと途中の変動を分ける}{値は未知でも一定なら，初期分散を正にして $q_b=0$ と置ける．
+値が途中で揺らぐなら，初期分散とは別に，毎回の予測でその変動の分散を加える．}

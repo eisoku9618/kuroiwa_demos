@@ -160,3 +160,5 @@ TSWLatexianTemp*
 
 .tmp
 */.tmp
+# Built by make and distributed by CI
+/KalmanFilter/kf.pdf

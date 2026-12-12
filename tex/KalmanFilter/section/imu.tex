@@ -1,0 +1,126 @@
+\partmark{第 4 部　IMU の仕様からフィルタの設定へ}
+\topic{仕様表で最初に見る三つの値}\label{sec:imu}
+静止した機体の推定角が細かく揺れるときと，数分かけてずれていくときとでは，仕様表で見る欄が違う．
+一回の読みの揺れは雑音密度，ゆっくりしたずれはバイアスの安定性を手がかりにする．
+
+\stephead{同じ単位で六機種を比べる}
+ジャイロの雑音密度を $N_g$，加速度計の雑音密度を $N_a$ とする．
+表の $\mu g$ は重力加速度 $g$ の $10^{-6}$ 倍．右端はジャイロの動作中のバイアス安定性または
+不安定性の公称値で，測定条件や定義はメーカーにより異なる．機種名から各社の資料を開ける．
+
+\begin{center}
+\renewcommand{\arraystretch}{1.4}
+\begin{tabular*}{.97\linewidth}{@{\extracolsep{\fill}}lccc@{}}
+\hline
+機種 & $N_g$ [$^\circ$/s/$\sqrt{\mathrm{Hz}}$] & $N_a$ [$\mu g/\sqrt{\mathrm{Hz}}$] & 安定性 [$^\circ$/h]\\ \hline
+\href{https://docs.m5stack.com/en/core/CoreS3}{\textcolor{sea}{M5Stack CoreS3}}（\href{https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bmi270-ds000.pdf}{\textcolor{sea}{BMI270}}） & 0.007 & 160 & ---\\
+\href{https://www.xsens.com/hubfs/MTi\%20product\%20leaflet_07022025_MTi-1.pdf}{\textcolor{sea}{Xsens MTi-1}} & 0.003 & 70 & 6\\
+\href{https://www.xsens.com/hubfs/MTi\%20product\%20leaflet_07022025_MTi-610.pdf}{\textcolor{sea}{Xsens MTi-610}} & 0.007 & 60 & 8\\
+\href{https://www.xsens.com/hubfs/Xsens\%20Sirius\%20Leaflet.pdf}{\textcolor{sea}{Xsens Sirius IMU}} & 0.003 & 15 & 7\\
+\href{https://www.murata.com/-/media/webrenewal/products/sensor/pdf/datasheet/datasheet-sch16t-k01-short.ashx?la=en}{\textcolor{sea}{村田製作所 SCH16T-K01}} & 0.0004 & 81.6 & 0.3\\
+\href{https://www.advancednavigation.com/imu-ahrs/fog-imu/boreas-a/}{\textcolor{sea}{Advanced Navigation Boreas A90}} & 0.0000167 & 30 & 0.001\\ \hline
+\end{tabular*}
+\end{center}
+
+\stephead{どの条件で測った値か}
+\textbf{M5Stack}　CoreS3 に搭載された Bosch BMI270 の代表値を使った．ジャイロは Performance モードで，
+Normal では $0.010$ となる．加速度計は Normal，$\pm8g$ の値．基板上の実測値は設定や振動で変わる．
+横線は比較できる値を引用していないことを示す．
+
+\textbf{村田製作所}　SCH16T-K01 は静電容量式の MEMS センサである．ジャイロは $x,y$ 軸の値を示した．
+$z$ 軸は $0.0006$ である．加速度計の $0.8\,\mathrm{mm/s^2}/\sqrt{\mathrm{Hz}}$ は，
+$g=9.80665\,\mathrm{m/s^2}$ として $0.0008/g\times10^6\simeq81.6$ に換算した．
+
+\textbf{光ファイバージャイロ（FOG）}　Boreas A90 の角速度の単位は度毎時である．
+秒にそろえるため，雑音密度の値を $0.06/3600\simeq0.0000167$ とした．
+右端のバイアスの単位は各社とも度毎時のままである．
+
+\note{雑音が小さいのはどちらのセンサか}{MTi-1 と Sirius はジャイロの雑音密度が同じでも，
+加速度計の雑音密度が違う．同じ条件で傾きを観測すると，Sirius の観測分散は
+MTi-1 の $(15/70)^2\simeq 0.046$ 倍になる．次に，なぜ二乗するかを確かめる．}
+
+\topic{雑音密度を一軸の分散に換算する}
+\stephead{雑音密度から一回の読みの分散へ}
+以下では MTi-1 を使う．時間は秒，角度は rad で扱い，$d=0.01$ 秒ごとに重ならない区間の平均を取る．
+表の値を片側の雑音密度 $N$ として扱う．白色雑音なら，周波数幅 $1\,\mathrm{Hz}$ ごとに分散 $N^2$ が加わる．
+平均を取ると高い周波数の雑音が弱まる．残る雑音と同じ分散を与える理想フィルタの幅を
+等価雑音帯域幅 $B_{\mathrm e}$ と呼ぶ．分散は $N^2 B_{\mathrm e}$ になる．
+理想的な区間平均では $B_{\mathrm e}=1/(2d)=50\,\mathrm{Hz}$ である．
+これは計算上の仮定で，機器の公称帯域幅とは異なる．
+出力が毎秒 100 回でも，内部で平滑化した読みには前の区間の情報が残りうる．
+その場合はフィルタの周波数応答とサンプル間の相関も調べる．
+
+\stephead{ジャイロは積分し，加速度計は傾きに直す}
+角度のモデル化誤差をここでは無視する．07 で求めた $w_\alpha=-d n_g$ により，
+\begin{align*}
+ N_g&=0.003\,\frac{\pi}{180}\simeq 5.236\times10^{-5}\ \mathrm{rad/s}/\sqrt{\mathrm{Hz}},\\
+ q_\alpha&=d^2\mathbb E[n_g^2]=d^2 N_g^2 B_{\mathrm e}
+ \simeq1.371\times10^{-11}\ \mathrm{rad}^2 .
+\end{align*}
+水平に近く並進加速度が無視できるとき，横方向の加速度は $g\sin\alpha\simeq g\alpha$．
+その測定雑音を $n_a$ とすると，角度の観測雑音は $v\simeq n_a/g$ なので，
+\[
+ R\simeq\frac{\mathbb E[n_a^2]}{g^2}=\left(\frac{N_a}{g}\right)^2 B_{\mathrm e}
+ =(70\times10^{-6})^2\times50=2.45\times10^{-7}\ \mathrm{rad}^2 .
+\]
+
+\stephead{同じ条件でセンサを替えてみる}
+帯域幅と区間幅を上の例に固定し，表の雑音密度だけを入れ替える．
+ジャイロには $(d\pi/180)^2 B_{\mathrm e}$，加速度計には $10^{-12}B_{\mathrm e}$ を，
+それぞれ仕様表の丸める前の数値の二乗に掛ける．いずれも白色雑音だけを比べた試算である．
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular*}{.97\linewidth}{@{\extracolsep{\fill}}lcc@{}}
+\hline
+機種 & 予測 $q_\alpha$ [$\mathrm{rad}^2$] & 観測 $R$ [$\mathrm{rad}^2$]\\ \hline
+CoreS3（BMI270） & $7.46\times10^{-11}$ & $1.28\times10^{-6}$\\
+MTi-1 & $1.37\times10^{-11}$ & $2.45\times10^{-7}$\\
+SCH16T-K01（$x$ 軸） & $2.44\times10^{-13}$ & $3.33\times10^{-7}$\\
+Boreas A90 & $4.23\times10^{-16}$ & $4.50\times10^{-8}$\\ \hline
+\end{tabular*}
+\end{center}
+\note{バイアス安定性からは $q_b$ が決まらない}{$6^\circ/\mathrm h$ は動作中のバイアス安定性である．
+必要なのは一区間の変化の分散である．例として，独立な増分を 1 秒分足した標準偏差を
+$10^{-5}\,\mathrm{rad/s}$ と仮定する．100 回分の分散を足すと $100q_b=(10^{-5})^2$，
+したがって $q_b=10^{-12}\,(\mathrm{rad/s})^2$ となる．実機では静止ログなどから推定する．}
+
+
+\topic{一軸の設定を三次元の EKF に移す}
+同じ IMU でも，観測として角度を渡すか，加速度の三成分を渡すかで $R$ の単位が変わる．
+MTi-1 の例を使い，仕様から計算した分散をどこに代入するか確かめよう．
+
+\stephead{ジャイロの雑音密度は予測の共分散へ}
+角速度の単位を rad/s にそろえ，軸ごとの雑音密度を $N_{g,i}$，等価雑音帯域幅を $B_{g,i}$ と書く．
+各軸の雑音が独立なら，角速度の測定雑音の共分散 $\Sigma_g$ は対角行列である．
+\[
+ (\Sigma_g)_{ii}=N_{g,i}^2 B_{g,i},\qquad
+ \text{姿勢に伝わる分}=D\Sigma_gD\T,\qquad D=\tfrac d2G(q).
+\]
+一軸の $d^2\sigma_g^2$ に当たるのが式\eqref{eq:discreteQ}の左上のこの項である．
+$D$ が時間幅を含むので，$\Sigma_g$ にさらに $d^2$ を掛けると時間積分を二回数えてしまう．
+
+\stephead{加速度計の雑音密度は観測の共分散へ}
+三軸の加速度をそのまま使うなら，雑音密度を $\mathrm{m/s^2}/\sqrt{\mathrm{Hz}}$ に直す．
+各軸が独立で雑音密度と帯域幅が等しい場合，対角成分は
+\[
+ R_{ii}=(70\times10^{-6}\times9.80665)^2\times50
+ \simeq 2.36\times10^{-5}\,(\mathrm{m/s^2})^2 .
+\]
+水平付近で傾きに直したときだけ，この値を $g^2$ で割ると一軸の例の $R$ になる．
+RPY では二つの角度を求める式を加速度で微分する．この $2\times3$ 行列を $L$，
+加速度の共分散を $R_f$ と書く．加速度の微小なずれ $\delta f$ が角度に与えるずれは
+$\delta z\simeq L\delta f$ なので，角度の観測に使う共分散は
+\[
+ R_{\mathrm{RPY}}\simeq\mathbb E[(L\delta f)(L\delta f)\T]
+ =L\,\mathbb E[\delta f\delta f\T]L\T=L R_f L\T .
+\]
+
+\stephead{起動時のずれと，動作中の変動を分ける}
+起動ごとに静止平均を測り，初期補正後に残るずれの分散を初期共分散 $P_0^+$ のバイアス部分に使う．
+一方，$Q_b$ は同じ起動中の一区間の変動の共分散である．長い静止記録を等間隔に区切り，各区間の平均値を取る．隣り合う平均値の差の二乗を平均し，その半分の平方根を取ったものをアラン偏差という．区間の長さ（平均時間）を変えてこれを調べる．
+ランダムウォークを仮定するなら，平均時間の平方根に比例する領域で変動の強さを見積もる．
+測定雑音も含む隣接サンプルの差をそのまま使うと，測定雑音を二重に数える．
+
+\note{実機で確かめる順序}{出力周期と内部フィルタの帯域を確認し，静止ログの分散を計算値と比べる．
+走行中に並進加速度が大きいときは重力だけを予測する式が合わなくなる．その間は $R$ を大きくするか，
+加速度計による更新を見送る．測定範囲を超えて飽和した読みも別に扱う．}
