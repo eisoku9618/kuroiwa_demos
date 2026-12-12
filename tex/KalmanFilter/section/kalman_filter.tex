@@ -1,0 +1,299 @@
+\pdfbookmark[0]{姿勢推定のためのカルマンフィルタ}{title}
+{\sffamily\bfseries\huge 姿勢推定のためのカルマンフィルタ\par}
+{\large\color{sea}ジャイロの積分誤差を，加速度計でどう補正するか\par}
+\medskip
+
+慣性計測装置（IMU）を静止させても，そのジャイロが毎秒 $0.1^\circ$ を出し続けると，積分した角度は
+1 分で $6^\circ$ ずれる．一方，静止中の加速度計は，重力の向きから傾きを教えてくれる．
+この二つの情報から，傾きとジャイロのゼロ点のずれ（バイアス）を同時に推定する．
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,>=Stealth,
+  stage/.style={rounded corners=3pt,minimum width=4.35cm,minimum height=1.5cm,
+    align=center,fill=mist,font=\sffamily},
+  flow/.style={->,thick,sea}]
+  \node[stage] (old) at (0,0) {前回の推定\\角度とバイアス};
+  \node[stage] (pre) at (5.35,0) {予測\\角速度を積分する};
+  \node[stage,fill=ink,text=white] (post) at (10.7,0) {更新\\ずれを補正する};
+  \draw[flow] (old) -- (pre);
+  \draw[flow] (pre) -- (post);
+  \draw[flow] (5.35,1.45) node[above,font=\small\sffamily]{ジャイロ} -- (pre);
+  \draw[flow] (10.7,1.45) node[above,font=\small\sffamily]{加速度計} -- (post);
+  \draw[flow,rounded corners] (post.south) -- ++(0,-.65) -| (old.south);
+  \node[fill=white,text=sea,font=\small\sffamily] at (5.35,-1.4) {次の時刻へ};
+\end{tikzpicture}
+\end{center}
+
+\stephead{角度のずれをどれだけ戻すか}
+ジャイロから予測した傾きが $10^\circ$，加速度計から得た傾きが $15^\circ$ だとする．
+両者の差は $5^\circ$ である．そのうち 2 割だけを補正に使うと，
+\[
+ 10^\circ+0.2\times(15^\circ-10^\circ)=11^\circ .
+\]
+この割合を決めるのがカルマンゲインである．予測と観測のばらつきから割合を計算し，
+角度のずれを手がかりにバイアスまで補正できる理由を，順を追って導く．
+
+\stephead{読みたいところから始める}
+行列の積と微分を使う．まず一軸の例で予測と更新を学び，次に三次元の姿勢に広げる．
+各行から該当ページに移れる．
+
+\guide{sec:observation}{観測行列と分散を一軸の例で理解する}
+\guide{sec:predict}{誤差の伝わり方とカルマンゲインを導く}
+\guide{sec:rpy_kalman_filter}{バイアスが補正される最初の二回を追う}
+\guide{sec:knowledge_about_rotation}{ジャイロと加速度計の出力を三次元で表す}
+\guide{sec:quaternion_kalman_filter}{クォータニオンから回転行列と時間微分を導く}
+\guide{sec:noise}{旧版の式 (229) の右下がゼロになる理由を調べる}
+\guide{sec:ekf}{拡張カルマンフィルタの予測と更新を計算する}
+\guide{sec:hrpsys}{hrpsys-base \#1259 の修正案を比較する}
+
+\partmark{一軸の観測と予測}
+\topic{角度の観測を式にする}\label{sec:observation}
+\stephead{知りたい量は二つ，観測する角度は一つ}
+水平に近い機体の左右の傾き（ロール角）を $\alpha$，ジャイロのバイアスを $b$ とする．
+例えば，今の傾きが $10^\circ$，バイアスが毎秒 $0.1^\circ$ だったとしよう．
+二つをまとめた列ベクトルを「状態」と呼び，$x$ と書く．
+\[
+ x=\begin{pmatrix}\alpha\\b\end{pmatrix}
+   =\begin{pmatrix}10^\circ\\0.1^\circ/\mathrm{s}\end{pmatrix}.
+\]
+加速度計から得た傾きを角度の観測値とする．静止中なら，理想的にはこの観測値は
+$x$ の一つ目の成分 $\alpha$ と一致する．二つ目の成分 $b$ は直接測れない．
+
+\stephead{観測行列は，状態から何を取り出すかを表す}
+角度だけを取り出すには，$\alpha$ に $1$，$b$ に $0$ を掛けて足せばよい．
+この二つの係数を横に並べた行列を $H$ と呼ぶ．
+\[
+ H=\begin{pmatrix}1&0\end{pmatrix},\qquad
+ Hx=\begin{pmatrix}1&0\end{pmatrix}\begin{pmatrix}\alpha\\b\end{pmatrix}
+    =1\cdot\alpha+0\cdot b=\alpha .
+\]
+実際の観測値を $z$ とする．理想値との差 $v=z-\alpha$ が観測雑音である．
+両辺に $\alpha$ を足し，$\alpha=Hx$ を使うと，
+\[
+ z=\alpha+v=Hx+v .
+\]
+
+\stephead{観測のばらつきを分散で表す}
+毎回同じ角度を測っても，測定値は少しずつ違う．平均を取る操作を $\mathbb E$ と書く．
+雑音の平均がゼロなら，誤差の二乗の平均が分散になる．これを観測雑音の分散 $R$ と書く．
+\[
+ R=\mathbb E[(v-\mathbb E[v])^2]=\mathbb E[v^2]=\mathbb E[(z-\alpha)^2].
+\]
+例えば真の角度が $10^\circ$ で，$8^\circ$ と $12^\circ$ が半分ずつ出るなら，
+\[
+ R=\tfrac12(8-10)^2+\tfrac12(12-10)^2=4\ \mathrm{deg}^2 .
+\]
+\note{ここまでの区別}{$H$ で観測できる量が決まり，$R$ でその測定のばらつきが決まる．
+観測できないバイアスをどう直すかが，このノートの中心である．}
+
+\topic{ジャイロの読みから次の角度を予測する}\label{sec:model}
+時間を長さ $d=\Delta t$ の区間に分け，区間の始まりを時刻 $k$，終わりを時刻 $k+1$ と呼ぶ．
+まずはバイアスが一区間で一定で，他に誤差がない場合を考える．
+
+\stephead{角速度からバイアスを引く}
+一軸で回る機体の本当の角速度を $\omega$ とする．ジャイロが示す値 $u$ は
+$\omega$ にバイアスが加わったものだから，$u=\omega+b$，すなわち $\omega=u-b$ である．
+区間の平均の読みを $u_{k+1}$ とすれば，
+\begin{align*}
+ \alpha_{k+1}-\alpha_k &= d(u_{k+1}-b_k),\\
+ \alpha_{k+1}&=\alpha_k-d b_k+d u_{k+1},\\
+ b_{k+1}&=b_k=0\cdot\alpha_k+1\cdot b_k+0\cdot u_{k+1}.
+\end{align*}
+例えば $d=0.1$ 秒，$u_{k+1}=3.1^\circ/\mathrm{s}$ なら，前ページの状態から
+$10^\circ+0.1\,\mathrm{s}\times(3.1-0.1)^\circ/\mathrm{s}=10.3^\circ$ に進む．
+
+\stephead{二つの式の係数を縦に並べる}
+前の状態に掛かる係数をまとめた行列を $F$，入力に掛かる係数をまとめた列を $B$ とする．
+\[
+ \underbrace{\begin{pmatrix}\alpha_{k+1}\\b_{k+1}\end{pmatrix}}_{x_{k+1}}
+ =\underbrace{\begin{pmatrix}1&-d\\0&1\end{pmatrix}}_F
+  \underbrace{\begin{pmatrix}\alpha_k\\ b_k\end{pmatrix}}_{x_k}
+  +\underbrace{\begin{pmatrix}d\\0\end{pmatrix}}_B u_{k+1}.
+\]
+
+\stephead{予測に加わるずれを表す}
+実際にはジャイロの読みがばらつき，バイアス自身も変わりうる．
+この一区間に生じる角度のずれとバイアスのずれを $w_k=(w_\alpha,w_b)\T$ と書く．
+ここで $\mathsf T$ は転置である．二つのずれを右辺に足せば，
+\[
+ x_{k+1}=F x_k+B u_{k+1}+w_k .
+\]
+$w_k$ の平均をゼロとし，ばらつきを表す共分散行列を $Q_k$ と呼ぶ．
+\[
+ Q_k=\mathbb E[w_k w_k\T]
+ =\mathbb E\left[\begin{pmatrix}w_\alpha\\w_b\end{pmatrix}
+                  \begin{pmatrix}w_\alpha&w_b\end{pmatrix}\right]
+ =\begin{pmatrix}
+ \mathbb E[w_\alpha^2]&\mathbb E[w_\alpha w_b]\\
+ \mathbb E[w_b w_\alpha]&\mathbb E[w_b^2]
+ \end{pmatrix}.
+\]
+対角成分は各成分の分散，非対角成分は二つのずれが一緒に動く傾向を表す．
+右下には，この一区間でバイアスがどれだけ変動するかが表れる．
+
+\topic{一軸の例から一般の線形モデルへ}
+状態を $n$ 成分，観測を $m$ 成分へ増やしても，「前の状態と入力から次の状態を作る」
+「状態から観測できる量を取り出す」という流れは同じである．行列は時刻ごとに変わってよい．
+入力を $\ell$ 成分とすると，$F_k$ は $n\times n$，$B_k$ は $n\times\ell$，
+$H_{k+1}$ は $m\times n$ となる．
+
+\stephead{状態方程式と観測方程式}
+平均ゼロの雑音 $a$ の共分散を $\cov(a)=\mathbb E[aa\T]$ と書く．
+一軸で導いた二つの関係を，時刻の添字をそろえて並べる．
+\begin{align}
+ x_{k+1} &= F_k x_k+B_k u_{k+1}+w_k, &
+ \cov(w_k)&=Q_k, \label{eq:process}\\
+ z_{k+1} &= H_{k+1}x_{k+1}+v_{k+1}, &
+ \cov(v_{k+1})&=R_{k+1}. \label{eq:observation}
+\end{align}
+$Q_k$ は状態と同じ $n$ 成分のずれを扱うので $n\times n$，
+$R_{k+1}$ は観測の $m$ 成分のずれを扱うので $m\times m$ である．
+
+\stephead{予測値と更新値を区別する}
+真の状態 $x$ に対し，推定値を $\hat x$ と書く．上付きの $-$ はその時刻の観測を使う前，
+$+$ は使った後を表す．推定誤差を $e=x-\hat x$，その共分散を $P=\mathbb E[ee\T]$ とする．
+初期誤差と各時刻の雑音は平均ゼロで，互いに独立と仮定する．
+例えば $\hat x_{k+1}^-$ は，時刻 $k$ までの観測と次の区間の入力から作る予測値である．
+そこに $z_{k+1}$ の情報を取り込むと，更新値 $\hat x_{k+1}^+$ が得られる．
+
+\stephead{一軸の数値を当てはめる}
+一軸の例は $n=2,\ m=1,\ \ell=1$ である．角度に $2^\circ$ の観測雑音が加わったとすると，
+\begin{align*}
+ F_k x_k + B_k u_{k+1}
+ &=\begin{pmatrix}1&-0.1\\0&1\end{pmatrix}\binom{10}{0.1}+\binom{0.1}{0}3.1
+ =\binom{10-0.01+0.31}{0.1}=\binom{10.3}{0.1},\\
+ z_{k+1}&=\begin{pmatrix}1&0\end{pmatrix}\binom{10.3}{0.1}+2=12.3 .
+\end{align*}
+ここでは時間を秒，角度を度で表し，この区間の $w_k$ はゼロとした．
+実際には真の状態や雑音の値は分からない．そこで，推定値と誤差の大きさを一緒に計算する．
+
+\note{二種類の共分散}{$Q_k$ は一区間で新たに加わるずれの共分散，
+$P_k^+$ は時刻 $k$ までに残っている推定誤差の共分散である．次の予測では両方を使う．}
+
+\partmark{カルマンゲインの導出}
+\topic{予測の誤差と観測の誤差を追う}\label{sec:predict}
+\stephead{入力が予測誤差の式から消えるまで}
+式\eqref{eq:process}で $x_k$ を前回の推定値に置き換え，平均ゼロの雑音を除いて予測する．
+真の状態と予測値の両方に，同じ入力を使う．
+\begin{align*}
+ e_{k+1}^-&=x_{k+1}-\hat x_{k+1}^-\\
+ &= (F_kx_k+B_ku_{k+1}+w_k)-(F_k\hat x_k^++B_ku_{k+1})\\
+ &=F_k(x_k-\hat x_k^+)+w_k=F_ke_k^++w_k .
+\end{align*}
+入力が測定値なら，その測定誤差は $w_k$ の中に含める．
+
+\stephead{誤差を二乗して平均する}
+列ベクトルの右にその転置を掛ける．積を転置すると順序が逆になるので $(F_ke)\T=e\T F_k\T$．$e=e_k^+$ と略記して積を展開する．
+\begin{align*}
+ P_{k+1}^-&=\mathbb E[e_{k+1}^-(e_{k+1}^-)\T]\\
+ &=\mathbb E[(F_ke+w_k)(e\T F_k\T+w_k\T)]\\
+ &=F_k\mathbb E[ee\T]F_k\T
+    +F_k\underbrace{\mathbb E[e w_k\T]}_{0}
+    +\underbrace{\mathbb E[w_ke\T]}_{0}F_k\T+\mathbb E[w_kw_k\T] .
+\end{align*}
+前回までの誤差と新しい雑音が独立なので，交差項はゼロになる．したがって，
+\begin{equation}\label{eq:predict}
+  \boxed{\hat x_{k+1}^-=F_k\hat x_k^+ + B_k u_{k+1},\qquad
+         P_{k+1}^-= F_k P_k^+ F_k\T + Q_k .}
+\end{equation}
+
+\stephead{観測と予測の差にも分散がある}
+ここから更新が終わるまで時刻 $k+1$ の添字を省く．式\eqref{eq:observation}を使うと，
+観測と予測の差 $y$（イノベーション）は
+\[
+ y=z-H\hat x^-=(Hx+v)-H\hat x^-=H(x-\hat x^-)+v=He^-+v .
+\]
+同様に，今回の観測雑音 $v$ は $e^-$ と無相関だから，
+\begin{align*}
+ S&=\mathbb E[yy\T]=\mathbb E[(He^-+v)((e^-)\T H\T+v\T)]\\
+ &= H P^- H\T+H\mathbb E[e^-v\T]+\mathbb E[v(e^-)\T]H\T+R\\
+ &= H P^- H\T+R,\\
+ \mathbb E[e^-y\T]&=\mathbb E[e^-(e^-)\T]H\T+\mathbb E[e^-v\T]=P^-H\T .
+\end{align*}
+\note{次に使う二つの量}{$S$ は差のばらつき，$P^-H\T$ は状態の誤差と差の相互共分散を表す．
+以降は $R$ を正定値とする．このとき $S$ も正定値で逆行列が存在する．}
+
+\topic{カルマンゲインを平方完成で求める}\label{sec:gain}
+\stephead{更新後の誤差を求める}
+差 $y$ のうちどれだけを推定値に反映するかを，$n\times m$ 行列 $K$ で決める．
+\begin{align*}
+ \hat x^+&=\hat x^-+Ky,\\
+ e^+&=x-(\hat x^-+Ky)=e^- -K(He^-+v)=(I-KH)e^- -Kv .
+\end{align*}
+$M=I-KH$ と置き，$e^-$ と $v$ の交差項が消えることを使う．
+\begin{align*}
+ P^+(K)&=\mathbb E[(Me^- -Kv)((e^-)\T M\T-v\T K\T)]\\
+ &=MP^-M\T-M\mathbb E[e^-v\T]K\T-K\mathbb E[v(e^-)\T]M\T+KRK\T .
+\end{align*}
+$M$ を戻すと，任意のゲインで成り立つ Joseph 形式を得る．
+\begin{equation}\label{eq:joseph}
+ P^+(K)=(I-KH)P^-(I-KH)\T+KRK\T .
+\end{equation}
+
+\stephead{交差項に合わせて平方を作る}
+式\eqref{eq:joseph}の転置をほどき，二次項をまとめる．
+\begin{align*}
+ P^+(K)&=(P^--KHP^-)(I-H\T K\T)+KRK\T\\
+ &=P^--KHP^- -P^-H\T K\T+K(HP^-H\T+R)K\T\\
+ &=P^--KHP^- -P^-H\T K\T+KSK\T .
+\end{align*}
+$(K-K_\star)S(K-K_\star)\T$ の交差項は $-KSK_\star\T-K_\star SK\T$ となる．
+係数が一致する条件は $K_\star S=P^-H\T$．転置すれば $SK_\star\T=HP^-$ も成り立つ．
+両辺の右から $S^{-1}$ を掛けて $K_\star=P^-H\T S^{-1}$ を得る．
+\begin{align*}
+ P^+(K)&=P^-+KSK\T-KSK_\star\T-K_\star SK\T
+                    +K_\star SK_\star\T-K_\star SK_\star\T\\
+ &=P^--K_\star SK_\star\T+(K-K_\star)S(K-K_\star)\T .
+\end{align*}
+任意の方向 $a$ について $r=(K-K_\star)\T a$ と置くと，
+$a\T(P^+(K)-P^+(K_\star))a=r\T Sr\ge0$．
+ここで $a\T P^+a$ は誤差を $a$ の方向に射影した量 $a\T e^+$ の分散である．
+したがって $K=K_\star$ がすべての方向で誤差分散を最小にする．
+\begin{equation}\label{eq:gain}
+ \boxed{K=P^-H\T S^{-1},\quad \hat x^+=\hat x^-+Ky,\quad P^+=P^- - KSK\T .}
+\end{equation}
+
+\topic{予測と観測の重みを読み取る}
+\stephead{最適なゲインを使ったときの共分散}
+$KS=P^-H\T$ から $SK\T=HP^-$ なので，式\eqref{eq:gain}はさらに短く書ける．
+\[
+ P^+=P^- -K(SK\T)=P^- -KHP^-=(I-KH)P^- .
+\]
+この簡略化には，最適なゲインが満たす関係を使った．実装では逆行列を明示的に作らずに
+$SK\T=HP^-$ を解き，丸め誤差の影響を抑えるために式\eqref{eq:joseph}で更新できる．
+
+\stephead{角度を直接測れるなら}
+一次元で $H=1$ とすると $S=P^-+R$，$K=P^-/(P^-+R)$ である．
+観測値 $z$ と予測値 $\hat x^-$ の係数を分けると，
+\begin{align*}
+ \hat x^+ &=\hat x^-+\frac{P^-}{P^-+R}(z-\hat x^-)\\
+ &=\left(1-\frac{P^-}{P^-+R}\right)\hat x^-+\frac{P^-}{P^-+R}z\\
+ &=\frac{R}{P^-+R}\hat x^-+\frac{P^-}{P^-+R}z,\\
+ P^+&=(1-K)P^-=\frac{R P^-}{P^-+R}.
+\end{align*}
+$P^->0$ のとき，分子と分母を $P^-R$ で割ると，分散の逆数が重みになると分かる．
+\[
+ \hat x^+=\frac{\hat x^-/P^-+z/R}{1/P^-+1/R},\qquad
+ \frac{1}{P^+}=\frac{1}{P^-}+\frac{1}{R}.
+\]
+
+\stephead{数値で確かめる}
+予測が $10^\circ$，観測が $15^\circ$，それぞれの標準偏差が $2^\circ$ と $4^\circ$ なら，
+分散は $4$ と $16$（度の二乗）である．
+\[
+ K=\frac{4}{4+16}=0.2,\quad
+ \hat x^+=10^\circ+0.2(15^\circ-10^\circ)=11^\circ,\quad
+ P^+=\frac{4\times16}{20}=3.2\ \mathrm{deg}^2 .
+\]
+\begin{center}
+\begin{tikzpicture}[x=2.3cm]
+  \draw[slate!60] (-.4,0)--(5.4,0);
+  \foreach \x in {0,...,5} \draw[slate] (\x,.07)--(\x,-.07);
+  \draw[sea,line width=2pt,-{Stealth}] (0,0)--(1,0);
+  \fill[ink] (0,0) circle (2.4pt) node[below=5pt]{予測 $10^\circ$};
+  \fill[sea] (1,0) circle (2.4pt) node[above=5pt]{更新後 $11^\circ$};
+  \fill[rust] (5,0) circle (2.4pt) node[below=5pt]{観測 $15^\circ$};
+\end{tikzpicture}
+\end{center}
+\note{分散で重みが変わる}{観測の分散 $R$ が大きいほど予測を残す．
+逆に予測の分散 $P^-$ が大きいほど，観測に近づける．}

@@ -1,0 +1,46 @@
+name: Kalman filter PDF
+
+on:
+  push:
+    paths:
+      - 'tex/KalmanFilter/**'
+      - 'tex/Makefile'
+      - 'tex/3rdparty/latexrun'
+      - '.github/workflows/kalman-filter.yml'
+  pull_request:
+    paths:
+      - 'tex/KalmanFilter/**'
+      - 'tex/Makefile'
+      - 'tex/3rdparty/latexrun'
+      - '.github/workflows/kalman-filter.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pdf:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install XeLaTeX, Japanese fonts and NumPy
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            texlive-xetex texlive-lang-japanese texlive-lang-chinese \
+            texlive-latex-extra texlive-fonts-recommended python3-numpy
+      - name: Check the derivation
+        run: /usr/bin/python3 tex/KalmanFilter/codes/check_derivation.py
+      - name: Build kf.pdf
+        run: |
+          make -C tex KalmanFilter/kf.tex
+          if grep -E 'Overfull|Missing character|undefined references|multiply defined' tex/KalmanFilter/.tmp/kf.log; then
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kalman-filter
+          path: tex/KalmanFilter/kf.pdf
+          if-no-files-found: error

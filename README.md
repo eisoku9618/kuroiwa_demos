@@ -4,7 +4,10 @@
 
 ### 数式メモ
 TeX関連は https://github.com/eisoku9618/report を``subtree add``した
-- [KalmanFilter](https://github.com/eisoku9618/kuroiwa_demos/releases/latest) の kf.pdf
+- [姿勢推定のためのカルマンフィルタ（LaTeX 原稿）](tex/KalmanFilter/kf.tex)
+  - [GitHub Actions](https://github.com/eisoku9618/kuroiwa_demos/actions/workflows/kalman-filter.yml) の実行結果から、成果物「kalman-filter」をダウンロードすると、そのコミットの kf.pdf が読める。
+  - [リリース版の PDF](https://github.com/eisoku9618/kuroiwa_demos/releases/latest/download/kf.pdf) はタグ作成時に配布。[v1.0.4](https://github.com/eisoku9618/kuroiwa_demos/releases/tag/v1.0.4) の式 (229) に関する [hrpsys-base #1259](https://github.com/fkanehiro/hrpsys-base/issues/1259) の議論は、改訂版の「式 (229) のゼロは何を意味するか」以降で扱う。
+  - 組版は日本語対応の XeLaTeX で `make -C tex KalmanFilter/kf.tex`．数値例とヤコビアンの検算は `python3 tex/KalmanFilter/codes/check_derivation.py`（NumPy 使用）．
 
 ### PRMLメモ
 - [PRMLを読んで学んだこと](https://github.com/eisoku9618/kuroiwa_demos/blob/master/PRML/README.md)

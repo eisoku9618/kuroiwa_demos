@@ -1,816 +1,259 @@
-\section{回転に関する知識} \label{sec:knowledge_about_rotation}
+\partmark{三次元の回転とセンサ}
+\topic{回転行列を微分すると角速度が現れる}\label{sec:knowledge_about_rotation}
+世界座標系を $W$，IMU に固定した機体座標系を $A$ とする．どちらも右手系で，
+$W$ の上向きを $\ez=(0,0,1)\T$ とする．回転行列 $\rot$ は機体から世界へ
+ベクトルの成分を変換する．観測雑音の共分散 $R$ と区別するため，書体を変える．
+\[
+  p^W=\rot p^A,\qquad p^A=\rot\T p^W,\qquad \rot\T\rot=I_3 .
+\]
 
-ここでは姿勢推定のKalmanFilterを意識しつつ，
-回転に関するもろもろの知識をまとめて，証明する．
+\stephead{角速度をどちらの座標で表すか}\label{subsec:gyro}
+$\rot\rot\T=I_3$ の両辺を微分し，積の微分と転置の規則を使う．
+\[
+  0=\frac{d}{dt}(\rot\rot\T)
+    =\dot{\rot}\rot\T+\rot\dot{\rot}\T
+    =\dot{\rot}\rot\T+(\dot{\rot}\rot\T)\T .
+\]
+したがって $\dot{\rot}\rot\T$ は歪対称で，あるベクトル $\om^W$ の外積行列で表せる．
+\[
+  [a]_\times=\begin{pmatrix}
+  0&-a_z&a_y\\ a_z&0&-a_x\\ -a_y&a_x&0
+  \end{pmatrix},\qquad [a]_\times p=a\times p .
+\]
+このベクトルが角速度であることを確かめる．機体に固定したベクトルなら
+$\dot p^A=0$ だから，
+\[
+ \dot p^W=\dot{\rot}p^A+\rot\dot p^A
+ =\dot{\rot}\rot\T p^W=[\om^W]_\times p^W .
+\]
+一方，世界座標で単位軸 $n$ の周りに微小角 $\delta$ だけ回すとき，
+$p_\parallel=n(n\T p^W)$ は動かず，$p_\perp=p^W-p_\parallel$ だけが円を描く．
+\begin{align*}
+ p^W(t+\dd)-p^W(t)
+  &=(\cos\delta-1)p_\perp+\sin\delta\,(n\times p_\perp)\\
+  &=\delta(n\times p^W)+O(\delta^2),\\
+ \dot p^W &=\lim_{\dd\to0}\frac{\delta}{\dd}\,n\times p^W .
+\end{align*}
+任意の $p^W$ で一致するので，$\om^W=n\lim_{\dd\to0}\delta/\dd$ となる．
 
-証明することは
-
-\begin{description}
-\item[\fullref{subsec:gyro}]\mbox{}\\
-  ある剛体$A$が回転している時に，その剛体の角速度ベクトルをworld座標系$W$で表記した$\boldsymbol{\omega}^{W}$とworld座標系$W$相対の$A$の回転行列${}^{W}_{A}\boldsymbol{R}$の間には
-  \begin{equation}
-    {}^{W}_{A}\dot{\boldsymbol{R}} {}^{W}_{A}\boldsymbol{R}^{T} =
-    {\scriptstyle
-      \begin{pmatrix}
-        0  & -\omega^{W}_{z} & \omega^{W}_{y}\\
-        \omega^{W}_{z} & 0 & -\omega^{W}_{x}\\
-        - \omega^{W}_{y}  & \omega^{W}_{x} & 0
-    \end{pmatrix}}
-    = [\boldsymbol{\omega}^{W}]_{\times}
-  \end{equation}
-  が成り立つ．
-  ここでいう$\boldsymbol{\omega}^{W}$はworld座標系の角速度ベクトルであって，
-  IMUが出力するようなlocal座標系の角速度ベクトルではないことが重要．
-\item[\fullref{subsec:rpy}]\mbox{}\\
-  剛体$A$の角速度ベクトルを$A$座標系相対で表記した$\boldsymbol{\omega}^{A}$がIMUから取得できる．
-  それと，world座標系$W$相対の$A$の回転行列${}^{W}_{A}\boldsymbol{R}$をロール・ピッチ・ヨーに変換したものの関係式は
-  \begin{equation}
-    \begin{pmatrix}
-      \dot{\alpha} \\
-      \dot{\beta} \\
-      \dot{\gamma}
-    \end{pmatrix} =
-    \begin{pmatrix}
-      1 & \frac{\sin \alpha \sin \beta}{\cos \beta} & \frac{\cos \alpha \sin \beta}{\cos \beta} \\
-      0 & \cos \alpha & - \sin \alpha \\
-      0 & \frac{\sin \alpha}{\cos \beta} & \frac{\cos \alpha}{\cos \beta}
-    \end{pmatrix}
-    \begin{pmatrix}
-      \boldsymbol{\omega}^{A}_{x}\\
-      \boldsymbol{\omega}^{A}_{y}\\
-      \boldsymbol{\omega}^{A}_{z}
-    \end{pmatrix}
-  \end{equation}
-  である．
-\item[\fullref{subsec:quat}]\mbox{}\\
-  同様に，クォータニオン$\tilde{\boldsymbol{q}}$を使って表記すると
-  \begin{align}
-    \dot{\tilde{\boldsymbol{q}}} & = \frac{1}{2}\boldsymbol{\omega}^{W}\tilde{\boldsymbol{q}}\\
-    & = \frac{1}{2}\tilde{\boldsymbol{q}}\boldsymbol{\omega}^{A}\\
-    & = \frac{1}{2}
-    \begin{pmatrix}
-      0                           & - \boldsymbol{\omega}^{A}_{x} & - \boldsymbol{\omega}^{A}_{y} & - \boldsymbol{\omega}^{A}_{z}\\
-      \boldsymbol{\omega}^{A}_{x} & 0                             &   \boldsymbol{\omega}^{A}_{z} & - \boldsymbol{\omega}^{A}_{y}\\
-      \boldsymbol{\omega}^{A}_{y} & - \boldsymbol{\omega}^{A}_{z} & 0                             &   \boldsymbol{\omega}^{A}_{x}\\
-      \boldsymbol{\omega}^{A}_{z} &   \boldsymbol{\omega}^{A}_{y} & - \boldsymbol{\omega}^{A}_{x} & 0
-    \end{pmatrix}
-    \tilde{\boldsymbol{q}}
-  \end{align}
-  となる．
-  ただし，スカラー部を$q_0$，ベクトル部を$\boldsymbol{q} = (q_1, q_2, q_3)$として，
-  $\tilde{\boldsymbol{q}} = (q_0, \boldsymbol{q})$とした．
-\item[\fullref{subsec:acc}]\mbox{}\\
-  \url{http://knock.t.u-tokyo.ac.jp/lecture/pdf_data01/5.pdf}の式(14)に詳しいが，
-  \begin{equation}
-    \boldsymbol{a}^{A} = \dot{\boldsymbol{v}}^{A} + \boldsymbol{\omega}^{A} \times \boldsymbol{v}^{A} + {}^{W}_{A}\boldsymbol{R}^{T}
-    \begin{pmatrix}
-      0\\
-      0\\
-      +g
-    \end{pmatrix}
-  \end{equation}
-  いや，これは微妙かも．違うかもしれない．難しいので，一旦置いておく．
-\item[\fullref{subsec:quat-dcm}]\mbox{}\\
-  \begin{equation}
-    {}^{W}_{A}\boldsymbol{R} =
-    {\tiny
-      \begin{pmatrix}
-        q_0^2+q_1^2-q_2^2-q_3^2 & 2\left(q_1 q_2 + q_0 q_3\right) & 2\left(q_1 q_3 - q_0 q_2\right)\\
-        2\left(q_1 q_2 - q_0 q_3\right) & q_0^2-q_1^2+q_2^2-q_3^2 & 2\left(q_2 q_3 - q_0 q_1\right)\\
-        2\left(q_1 q_3 - q_0 q_2\right) & 2\left(q_2 q_3 - q_0 q_1\right) & q_0^2-q_1^2-q_2^2+q_3^2
-      \end{pmatrix}
-    }
-  \end{equation}
-\end{description}
-
-である．
-
-\subsection{回転行列の角速度の関係}\label{subsec:gyro}
-
-\subsubsection{証明}
-${}^{W}_{A}\boldsymbol{R}$は回転行列なので，
-\begin{equation}
-  {}^{W}_{A}\boldsymbol{R} {}^{W}_{A}\boldsymbol{R}^{T} = \boldsymbol{E}
-\end{equation}
-が成り立つ．
-この両辺を微分すると
-\begin{align}
-  & \frac{d}{dt}\{{}^{W}_{A}\boldsymbol{R} {}^{W}_{A}\boldsymbol{R}^{T}\} = \frac{d}{dt}\boldsymbol{E}\\
-  \Leftrightarrow & {}^{W}_{A}\dot{\boldsymbol{R}} {}^{W}_{A}\boldsymbol{R}^{T} + {}^{W}_{A}\boldsymbol{R} {}^{W}_{A}\dot{\boldsymbol{R}}^{T} = \boldsymbol{O}\\
-  \Leftrightarrow & {}^{W}_{A}\dot{\boldsymbol{R}} {}^{W}_{A}\boldsymbol{R}^{T} + \{{}^{W}_{A}\dot{\boldsymbol{R}} {}^{W}_{A}\boldsymbol{R}^{T}\}^{T} = \boldsymbol{O}
-\end{align}
-となるので，${}^{W}_{A}\dot{\boldsymbol{R}} {}^{W}_{A}\boldsymbol{R}^{T}$は歪対称行列だと分かる．
-よって
-\begin{align}
-  & {}^{W}_{A}\dot{\boldsymbol{R}} {}^{W}_{A}\boldsymbol{R}^{T} =
-  \begin{pmatrix}
-    0 & -c & b\\
-    c &  0 & -a\\
-    b &  a & 0\\
-  \end{pmatrix}\\
-  \Leftrightarrow & {}^{W}_{A}\dot{\boldsymbol{R}} {}^{W}_{A}\boldsymbol{R}^{T} = [X]_{\times}\\
-  \Leftrightarrow & {}^{W}_{A}\dot{\boldsymbol{R}} = [X]_{\times} {}^{W}_{A}\boldsymbol{R} \label{eq:proposal}
-\end{align}
-となる$X$が存在する．
-ここで，$A$の原点から伸びているとあるベクトル$\boldsymbol{p}^{A}$を考える．
-$\boldsymbol{p}^{A}$は$A$に固定されていて，一緒に動く．
-\autoref{eq:proposal}を利用すると
-\begin{align}
-  & {}^{W}_{A}\dot{\boldsymbol{R}} \boldsymbol{p}^{A} = [X]_{\times} {}^{W}_{A}\boldsymbol{R} \boldsymbol{p}^{A}\\
-  \Leftrightarrow & {}^{W}_{A(t)}\dot{\boldsymbol{R}} \boldsymbol{p}^{A(t)} = [X]_{\times} {}^{W}_{A(t)}\boldsymbol{R} \boldsymbol{p}^{A(t)}\\
-  \Leftrightarrow & {}^{W}_{A}\dot{\boldsymbol{R}} \boldsymbol{p}^{A} = [X]_{\times} \boldsymbol{p}^{W}_{t}\\
-  \Leftrightarrow & \lim_{\Delta t \to 0} \frac{{}^{W}_{A}\boldsymbol{R}(t+ \Delta t) - {}^{W}_{A}\boldsymbol{R}(t)}{\Delta t} \boldsymbol{p}^{A} = [X]_{\times} \boldsymbol{p}^{W}\\
-  \Leftrightarrow & \lim_{\Delta t \to 0} \frac{\boldsymbol{p}^{W}_{t+ \Delta t} - \boldsymbol{p}^{W}_{t}}{\Delta t} = [X]_{\times} \boldsymbol{p}^{W} \label{eq:bibun}
-\end{align}
-となる．
-$\boldsymbol{p}^{W}_{t}$は時刻$t$のときの座標系$W$で表記したベクトルとなる．
-$\boldsymbol{p}^{W}_{t+ \Delta t}$は$\boldsymbol{p}^{W}_{t}$を
-とあるベクトル$\boldsymbol{s}^{W}$周りに微少量$\Delta \theta$だけ回転させたものと考えられて，
-\begin{equation}
-  \boldsymbol{p}^{W}_{t+ \Delta t} = \boldsymbol{p}^{W}_{t} + \Delta \boldsymbol{p}
-\end{equation}
-と表現すると
-\begin{gather}
-  \Delta \boldsymbol{p}\text{の向き} = \boldsymbol{s}^{W} \times \boldsymbol{p}^{W}_{t}\text{の向き}\\
-  \Delta \boldsymbol{p}\text{の大きさ} = \lVert \boldsymbol{p}^{W}_{t} \rVert \Delta \theta
-\end{gather}
-つまり
-\begin{align}
-  \Delta \boldsymbol{p} &= \frac{\boldsymbol{s}^{W} \times \boldsymbol{p}^{W}_t}{\lVert \boldsymbol{s}^{W} \times \boldsymbol{p}^{W}_t \rVert} \lVert \boldsymbol{p}^{W}_t \rVert \Delta \theta\\
-  & = \frac{\boldsymbol{s}^{W} \times \boldsymbol{p}^{W}_t}{\lVert \boldsymbol{s}^{W} \rVert \lVert \boldsymbol{p}^{W}_t \rVert \sin \left(\frac{\pi}{2}\right)} \lVert \boldsymbol{p}^{W}_t \rVert \Delta \theta\\
-  & = \frac{\boldsymbol{s}^{W}}{\lVert \boldsymbol{s}^{W} \rVert} \times \boldsymbol{p}^{W}_t\Delta \theta
-\end{align}
-なので，\autoref{eq:bibun}より
-\begin{align}
-  & \lim_{\Delta t \to 0} \frac{\boldsymbol{p}^{W}_{t+ \Delta t} - \boldsymbol{p}^{W}_{t}}{\Delta t} = [X]_{\times} \boldsymbol{p}^{W}\\
-  \Leftrightarrow & \lim_{\Delta t \to 0} \frac{\frac{\boldsymbol{s}^{W}}{\lVert \boldsymbol{s}^{W} \rVert} \times \boldsymbol{p}^{W}_{t}\Delta \theta}{\Delta t} = [X]_{\times} \boldsymbol{p}^{W}\\
-  \Leftrightarrow & \lim_{\Delta t \to 0} \frac{\boldsymbol{s}^{W}}{\lVert \boldsymbol{s}^{W} \rVert} \frac{\Delta \theta}{\Delta t} \times \boldsymbol{p}^{W} = [X]_{\times} \boldsymbol{p}^{W}\\
-  \Leftrightarrow & \boldsymbol{\omega}^{W} \times \boldsymbol{p}^{W} = [X]_{\times} \boldsymbol{p}^{W}\label{eq:result}
-\end{align}
-となる．
-よって，$[X]_{\times} = [\boldsymbol{\omega}^{W}]_{\times}$と分かった．
-
-\autoref{eq:proposal}より，
-\begin{equation}
-  {}^{W}_{A}\dot{\boldsymbol{R}} = [\boldsymbol{\omega}^{W}]_{\times} {}^{W}_{A}\boldsymbol{R}
-\end{equation}
-となって証明できた．
-
-ここでいう$\boldsymbol{\omega}^{W}$はworld座標系の角速度ベクトルであって，
-IMUが出力するようなlocal座標系の角速度ベクトルではないことが重要．
-
-\subsubsection{具体例で実験}\label{subsubsec:test1}
-\autoref{fig:example}のようなパターンを考える．
-\begin{figure}[ht]
-  \centering
-  \includegraphics[width=0.8\columnwidth]{figs/section1/example}
-  \caption{黒い座標を$W$の座標系，BODYリンクを想定した直方体がworld座標系の原点に最初あって（緑色の直方体），今はピッチ軸周りに45度回転して（灰色座標および紫色の直方体）いる状態．ここからさらに水色の軸$\boldsymbol{n}$周りに$\Delta \eta$回転しようとしている．はてなブログから持ってきたのであれだけど，黄色のベクトルが$\boldsymbol{p}^{A}$}
-  \label{fig:example}
-\end{figure}
-このとき，
-\begin{gather}
-  {}^{W}_{A(t)}\boldsymbol{R} = \begin{pmatrix}
-    \frac{1}{\sqrt{2}} & 0 & \frac{1}{\sqrt{2}}\\
-    0 & 1 & 0\\
-    -\frac{1}{\sqrt{2}} & 0 & \frac{1}{\sqrt{2}}
-  \end{pmatrix}\\
-  {}^{A(t)}_{A(t+\Delta t)}\boldsymbol{R} = \begin{pmatrix}
-    1 & 0 & 0\\
-    0 & \cos \Delta \eta & - \sin \Delta \eta\\
-    0 & \sin \Delta \eta &   \cos \Delta \eta
-  \end{pmatrix}\\
-  \boldsymbol{p}^{A} = \begin{pmatrix}
-    0\\
-    0\\
-    1
-  \end{pmatrix}
-\end{gather}
-となる．
-回転行列は\autoref{listing:matirx_from_euler}で求められる．
-
-\lstinputlisting[language=Python, caption=matrix\_from\_euler.py, label=listing:matirx_from_euler, numbers=left, showstringspaces=false,
-  keywordstyle={\bfseries \color[cmyk]{1,0,0.1,0}},
-  stringstyle={\ttfamily \color[cmyk]{0.5,0,1,0}},
-  basicstyle=\ttfamily\small]{codes/matrix_from_euler.py}
-
-\autoref{eq:bibun}の左辺は
-\begin{gather}
-  \begin{align}
-    \boldsymbol{p}^{W}_{t+ \Delta t} &= {}^{W}_{A(t+ \Delta t)}\boldsymbol{R}\boldsymbol{p}^{A}\\
-    &= {}^{W}_{A(t)}\boldsymbol{R}{}^{A(t)}_{A(t+ \Delta t)}\boldsymbol{R}\boldsymbol{p}^{A}\\
-    &= \begin{pmatrix}
-      \frac{\cos \Delta \eta}{\sqrt{2}}\\
-      - \sin \Delta \eta\\
-      \frac{\cos \Delta \eta}{\sqrt{2}}
-    \end{pmatrix}\\
-    &\simeq \begin{pmatrix}
-      \frac{1}{\sqrt{2}}\\
-      - \Delta \eta\\
-      \frac{1}{\sqrt{2}}
-    \end{pmatrix}
-  \end{align}\\
-  \boldsymbol{p}^{W}_{t} = \begin{pmatrix}
-    \frac{1}{\sqrt{2}}\\
-    0\\
-    \frac{1}{\sqrt{2}}
-  \end{pmatrix}
-\end{gather}
-より，
-\begin{align}
-  \lim_{\Delta t \to 0} \frac{\boldsymbol{p}^{W}_{t+ \Delta t} - \boldsymbol{p}^{W}_{t}}{\Delta t} &= \begin{pmatrix}
-    0\\
-    -\frac{\Delta \eta}{\Delta t}\\
-    0
-  \end{pmatrix}
-\end{align}\\
-\autoref{eq:bibun}と\autoref{eq:result}から，$\boldsymbol{\omega}^{W}$は
-\begin{equation}
-  \boldsymbol{\omega}^{W} \times \begin{pmatrix}
-    \frac{1}{\sqrt{2}}\\
-    0\\
-    \frac{1}{\sqrt{2}}
-  \end{pmatrix} = \begin{pmatrix}
-    0\\
-    -\frac{\Delta \eta}{\Delta t}\\
-    0
-  \end{pmatrix}\label{eq:target}
-\end{equation}
-を満たすはず．
-\begin{equation}
-  \boldsymbol{\omega}^{A} = \begin{pmatrix}
-    \frac{\Delta \eta}{\Delta t}\\
-    0\\
-    0
-  \end{pmatrix}
-\end{equation}
-なので，
-\begin{equation}
-  \boldsymbol{\omega}^{W} = {}^{W}_{A(t)}\boldsymbol{R} \boldsymbol{\omega}^{A} = \begin{pmatrix}
-    \frac{1}{\sqrt{2}} \frac{\Delta \eta}{\Delta t}\\
-    0\\
-    -\frac{1}{\sqrt{2}} \frac{\Delta \eta}{\Delta t}
-  \end{pmatrix}
-\end{equation}
-であるが，これは\autoref{eq:target}を満たすので，合っている．
-
-ジャイロセンサが感知するのは，$\boldsymbol{\omega}^{A}$の方．
-
-\subsection{回転行列とRPYの関係}\label{subsec:rpy}
-\subsubsection{証明}
-\url{https://www.jstage.jst.go.jp/article/sicetr1965/40/11/40_11_1160/_pdf}が参考になるし，このテクニックはすごい気がする．
-
-RPYは，オイラー角の一種で，Z$\to$Y$\to$Xの順番で軸周りに回転していくスタイル．
-回転角度を順に，Yaw($\gamma$)$\to$Pitch($\beta$)$\to$Roll($\alpha$)と呼ぶ．
-これを使って回転行列を表現すると
-\begin{equation}
-  \boldsymbol{R} = {\tiny \begin{pmatrix}
-      \cos \beta \cos \gamma & \sin \alpha \sin \beta \cos \gamma - \cos \alpha \sin \gamma & \cos \alpha \sin \beta \cos \gamma + \sin \alpha \sin \gamma \\
-      \cos \beta \sin \gamma & \sin \alpha \sin \beta \sin \gamma + \cos \alpha \cos \gamma & \cos \alpha \sin \beta \sin \gamma - \sin \alpha \cos \gamma \\
-      -\sin \beta & \sin \alpha \cos \beta & \cos \alpha \cos \beta
-  \end{pmatrix}}\label{eq:DCM}
-\end{equation}
-となる．
-
-一方，$[\boldsymbol{\omega}]_{\times} = \dot{\boldsymbol{R}} \boldsymbol{R}^{T}$であり，
-\begin{align}
-  [\boldsymbol{\omega}]_{\times} &=
-  \begin{pmatrix}
-    0  & -\omega_{z} & \omega_{y}\\
-    \omega_{z} & 0 & -\omega_{x}\\
-    - \omega_{y}  & \omega_{x} & 0
-  \end{pmatrix}\\
-  &= \omega_{x} \boldsymbol{X}_1 + \omega_{y} \boldsymbol{X}_2 + \omega_{z} \boldsymbol{X}_3\\
-  \boldsymbol{X}_1 &=
-  \begin{pmatrix}
-    0 & 0 & 0\\
-    0 & 0 & -1\\
-    0 & 1 & 0
-  \end{pmatrix}\\
-  \boldsymbol{X}_2 &=
-  \begin{pmatrix}
-    0 & 0 & 1\\
-    0 & 0 & 0\\
-    1 & 0 & 0
-  \end{pmatrix}\\
-  \boldsymbol{X}_3 &=
-  \begin{pmatrix}
-    0 & -1 & 0\\
-    1 & 0 & 0\\
-    0 & 0 & 0
-  \end{pmatrix}
-\end{align}
-となって，ここで急に
-\begin{gather}
-  \boldsymbol{X}_1 \boldsymbol{X}_1 \boldsymbol{X}_1^{T} = \boldsymbol{X}_1\\
-  \boldsymbol{X}_1 \boldsymbol{X}_2 \boldsymbol{X}_1^{T} = \boldsymbol{O}\\
-  \boldsymbol{X}_1 \boldsymbol{X}_3 \boldsymbol{X}_1^{T} = \boldsymbol{O}
-\end{gather}
-という関係式を思いつくことができれば，
-\begin{gather}
-  \omega_{x} \boldsymbol{X}_1 = \boldsymbol{X}_1 [\boldsymbol{\omega}]_{\times} \boldsymbol{X}_1^{T}\\
-  \omega_{y} \boldsymbol{X}_2 = \boldsymbol{X}_2 [\boldsymbol{\omega}]_{\times} \boldsymbol{X}_2^{T}\\
-  \omega_{z} \boldsymbol{X}_3 = \boldsymbol{X}_3 [\boldsymbol{\omega}]_{\times} \boldsymbol{X}_3^{T}
-\end{gather}
-という境地に達する．
-これを使うと，割と簡単に$[\boldsymbol{\omega}]_{\times} = \dot{\boldsymbol{R}} \boldsymbol{R}^{T}$をオイラー角の微分について整理することが可能になる．（この境地に達しないと，回転行列の微分をして，，，のようにゴリゴリ計算しないといけなくて，sympyを使ってもちょっと無理だった．）
-
-どう簡単になるかというと，りあえず最初の式に注目すると，
-\begin{align}
-  & \omega_{x} \boldsymbol{X}_1 = \boldsymbol{X}_1 [\boldsymbol{\omega}]_{\times} \boldsymbol{X}_1^{T}\\
-  \Leftrightarrow & \omega_{x} \boldsymbol{X}_1 = \boldsymbol{X}_1 \dot{\boldsymbol{R}} \boldsymbol{R}^{T} \boldsymbol{X}_1^{T}\\
-  \Leftrightarrow & \omega_{x} \boldsymbol{X}_1 = \left(\boldsymbol{X}_1 \dot{\boldsymbol{R}}\right) \left(\boldsymbol{X}_1 \boldsymbol{R}\right)^{T}
-\end{align}
-が成り立つ．
-\begin{equation}
-  \boldsymbol{R} = \begin{pmatrix}
-      a_{11} & a_{12} & a_{13}\\
-      a_{21} & a_{22} & a_{23}\\
-      a_{31} & a_{32} & a_{33}
-  \end{pmatrix}
-\end{equation}
-と置くと，
-\begin{align}
-  & \omega_{x} \boldsymbol{X}_1 = \left(\boldsymbol{X}_1 \dot{\boldsymbol{R}}\right) \left(\boldsymbol{X}_1 \boldsymbol{R}\right)^{T}\\
-  \Leftrightarrow & \omega_{x} \boldsymbol{X}_1 =
-  \begin{pmatrix}
-    0 & 0 & 0\\
-    - \dot{a}_{31} & - \dot{a}_{32} & - \dot{a}_{33}\\
-    \dot{a}_{21} & \dot{a}_{22} & \dot{a}_{23}
-  \end{pmatrix}
-  \begin{pmatrix}
-    0 & - a_{31} & a_{21}\\
-    0 & - a_{32} & a_{22}\\
-    0 & - a_{33} & a_{23}
-  \end{pmatrix}\\
-  \Leftrightarrow & \omega_{x} \boldsymbol{X}_1 =
-  {\tiny
-    \setlength\arraycolsep{1pt}
-    \begin{pmatrix}
-      0 & 0 & 0\\
-      0 & \dot{a}_{31} a_{31} + \dot{a}_{32} a_{32} + \dot{a}_{33} a_{33} & - \dot{a}_{31} a_{21} - \dot{a}_{32} a_{22} - \dot{a}_{33} a_{23}\\
-      0 & - a_{31} \dot{a}_{21} - a_{32} \dot{a}_{22} - a_{33} \dot{a}_{23} & \dot{a}_{21} a_{21} + \dot{a}_{22} a_{22} + \dot{a}_{23} a_{23}
-  \end{pmatrix}}
-\end{align}
-ここで，回転行列の性質$a_{31}^2 + a_{32}^2 + a_{33}^2=1$と$a_{31} a_{21} + a_{32} a_{22} + a_{33} a_{23} = 0$より，微分して，$\dot{a}_{31} a_{31} + \dot{a}_{32} a_{32} + \dot{a}_{33} a_{33} = 0$と$\dot{a}_{31} a_{21} + \dot{a}_{32} a_{22} + \dot{a}_{33} a_{23} = - a_{31} \dot{a}_{21} - a_{32} \dot{a}_{22} - a_{33} \dot{a}_{23}$なので，
-\begin{align}
-  & \omega_{x} \boldsymbol{X}_1 =
-  {\tiny
-    \setlength\arraycolsep{1pt}
-    \begin{pmatrix}
-      0 & 0 & 0\\
-      0 & \dot{a}_{31} a_{31} + \dot{a}_{32} a_{32} + \dot{a}_{33} a_{33} & - \dot{a}_{31} a_{21} - \dot{a}_{32} a_{22} - \dot{a}_{33} a_{23}\\
-      0 & - a_{31} \dot{a}_{21} - a_{32} \dot{a}_{22} - a_{33} \dot{a}_{23} & \dot{a}_{21} a_{21} + \dot{a}_{22} a_{22} + \dot{a}_{23} a_{23}
-  \end{pmatrix}}\\
-  \Leftrightarrow & \omega_{x} \boldsymbol{X}_1 =
-  {\tiny
-    \setlength\arraycolsep{1pt}
-    \begin{pmatrix}
-      0 & 0 & 0\\
-      0 & 0 & - \dot{a}_{31} a_{21} - \dot{a}_{32} a_{22} - \dot{a}_{33} a_{23}\\
-      0 & \dot{a}_{31} a_{21} + \dot{a}_{32} a_{22} + \dot{a}_{33} a_{23} & 0
-  \end{pmatrix}}\\
-  \Leftrightarrow &
-  \omega_{x} \boldsymbol{X}_1 =
-  (\dot{a}_{31} a_{21} + \dot{a}_{32} a_{22} + \dot{a}_{33} a_{23}) \boldsymbol{X}_1\\
-  \Leftrightarrow & \omega_{x} = \dot{a}_{31} a_{21} + \dot{a}_{32} a_{22} + \dot{a}_{33} a_{23}
-\end{align}
-これはすごい．
-他の項にも適用して，
-\begin{align}
-  \omega_{x} &= \dot{a}_{31} a_{21} + \dot{a}_{32} a_{22} + \dot{a}_{33} a_{23}\\
-  \omega_{y} &= \dot{a}_{11} a_{31} + \dot{a}_{12} a_{32} + \dot{a}_{13} a_{33}\\
-  \omega_{z} &= \dot{a}_{21} a_{11} + \dot{a}_{22} a_{12} + \dot{a}_{23} a_{13}
-\end{align}
-となる．
-これを，今回注目しているZ-Y-Xオイラー角に当てはめて整理すると（これもなかなか大変．．．）
-\begin{align}
-  & \begin{pmatrix}
-      \omega_{x}\\
-      \omega_{y}\\
-      \omega_{z}
-    \end{pmatrix} =
-  \begin{pmatrix}
-    \cos \beta \cos \gamma & - \sin \gamma & 0 \\
-    \cos \beta \sin \gamma &   \cos \gamma & 0 \\
-    - \sin \beta &             0 & 1
-  \end{pmatrix}
-  \begin{pmatrix}
-    \dot{\alpha}\\
-    \dot{\beta}\\
-    \dot{\gamma}
-  \end{pmatrix}\\
-  \Leftrightarrow & \boldsymbol{\omega}^{W} =
-  \begin{pmatrix}
-    \cos \beta \cos \gamma & - \sin \gamma & 0 \\
-    \cos \beta \sin \gamma &   \cos \gamma & 0 \\
-    - \sin \beta &             0 & 1
-  \end{pmatrix}
-  \begin{pmatrix}
-    \dot{\alpha}\\
-    \dot{\beta}\\
-    \dot{\gamma}
-  \end{pmatrix}
-\end{align}
-$\boldsymbol{\omega}^{A}$を求めるために，両辺左から${}^{W}_{A}\boldsymbol{R}^{T}$をかけて整理すると
-\begin{equation}
-  \boldsymbol{\omega}^{A} =
-  \begin{pmatrix}
-    1 & 0 & - \sin \beta \\
-    0 & \cos \alpha & \sin \alpha \cos \beta \\
-    0 & - \sin \alpha & \cos \alpha \cos \beta
-  \end{pmatrix}
-  \begin{pmatrix}
-    \dot{\alpha}\\
-    \dot{\beta}\\
-    \dot{\gamma}
-  \end{pmatrix}
+\stephead{機体座標の角速度を使うには}
+$\om^A=\rot\T\om^W$ と置く．回転が外積を保つことを任意の $p$ に適用すると，
+\begin{align*}
+ [\om^W]_\times\rot p
+  &=(\rot\om^A)\times(\rot p)
+   =\rot(\om^A\times p)=\rot[\om^A]_\times p .
+\end{align*}
+したがって $\dot{\rot}\rot\T=[\om^W]_\times$ の右から $\rot$ を掛ければ，
+\begin{equation}\label{eq:rot}
+  \dot{\rot}=[\om^W]_\times\rot=\rot[\om^A]_\times,\qquad
+  [\om^A]_\times=\rot\T\dot{\rot}.
 \end{equation}
 
-ちなみに，\autoref{listing:rotation_matirx}で検証可能．
+\note{積の左右を確かめる}{同じ回転でも，角速度を世界座標で表したときは左から，
+機体座標で表したときは右から外積行列を掛ける．ジャイロの出力には後者を使う．}
 
-\lstinputlisting[language=Python, caption=rotation\_matrix.py, label=listing:rotation_matirx, numbers=left, showstringspaces=false,
-  keywordstyle={\bfseries \color[cmyk]{1,0,0.1,0}},
-  stringstyle={\ttfamily \color[cmyk]{0.5,0,1,0}},
-  basicstyle=\ttfamily\small]{codes/rotation_matrix.py}
+\topic{傾いた機体で速度と比力を確かめる}
+\begin{center}
+\begin{minipage}{.35\linewidth}\centering
+\begin{tikzpicture}[>=Stealth,thick,scale=1.03]
+  \draw[->,slate] (-.2,0)--(2.5,0) node[right] {$x_W$};
+  \draw[->,slate] (0,-.2)--(0,2.35) node[above] {$z_W$};
+  \draw[->,sea] (0,0)--(1.7,-1.7) node[right] {$x_A$};
+  \draw[->,sea] (0,0)--(1.7,1.7) node[right] {$z_A$};
+  \draw[->,rust] (0,1.13) arc(90:45:1.13);
+  \node[rust] at (.69,1.55) {$45^\circ$};
+  \fill[ink] (0,0) circle(1.7pt);
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}{.62\linewidth}
+{\bfseries ピッチ角 $45^\circ$ で機体の $x$ 軸周りに回す}\par
+ジャイロが角速度 $(\omega,0,0)\T$ を測るとき，
+世界座標での回転軸は斜めを向いている．
+\[
+ \om^W=\rot_y(\pi/4)\om^A
+       =\tfrac{\omega}{\sqrt{2}}(1,0,-1)\T .
+\]
+例えば機体の $z$ 軸の先端は，この瞬間，世界座標の
+$-y$ 方向へ速さ $\omega$ で動く（$\omega>0$）．
+\end{minipage}
+\end{center}
 
-この逆は
-\begin{equation}
-  \begin{pmatrix}
-    \dot{\alpha}\\
-    \dot{\beta}\\
-    \dot{\gamma}
-  \end{pmatrix} =
-  \begin{pmatrix}
-    1 & \frac{\sin \alpha \sin \beta}{\cos \beta} & \frac{\cos \alpha \sin \beta}{\cos \beta} \\
-    0 & \cos \alpha & - \sin \alpha \\
-    0 & \frac{\sin \alpha}{\cos \beta} & \frac{\cos \alpha}{\cos \beta}
-  \end{pmatrix}
-  \boldsymbol{\omega}^{A}
+$c=1/\sqrt 2$ とし，時間 $\dd$ の間にロール角を $\delta=\omega\dd$ だけ増やす．
+回転の前後で機体の単位ベクトル $\ez$ を世界座標に変換する．
+\begin{align*}
+ p^W(t)&=\rot_y(\pi/4)\ez=(c,0,c)\T,\\
+ p^W(t+\dd)&=\rot_y(\pi/4)\rot_x(\delta)\ez
+ =\begin{pmatrix}c&0&c\\0&1&0\\-c&0&c\end{pmatrix}
+   \begin{pmatrix}0\\-\sin\delta\\\cos\delta\end{pmatrix}
+ =\begin{pmatrix}c\cos\delta\\-\sin\delta\\c\cos\delta\end{pmatrix},\\
+ \dot p^W(t)&=\lim_{\dd\to0}\frac{1}{\dd}
+  \begin{pmatrix}c(\cos\delta-1)\\-\sin\delta\\c(\cos\delta-1)\end{pmatrix}
+ =\begin{pmatrix}0\\-\omega\\0\end{pmatrix}.
+\end{align*}
+外積から計算しても $\om^W\times p^W=(0,-2c^2\omega,0)\T$ となり一致する．
+
+\stephead{加速度計が測るのは比力}\label{subsec:acc}
+重力加速度を $g^W=-g\ez$，センサ位置の運動による加速度を $a^W$ とする．
+加速度計の理想出力は，重力を差し引いた加速度を機体座標で表した量である．
+\begin{equation}\label{eq:acc}
+  f^A=\rot\T(a^W-g^W)=\rot\T a^W+g\rot\T\ez .
 \end{equation}
-となる\footnote{\url{http://www.wolframalpha.com/input/?i=Inverse\%5B\%7B\%7B1\%2C0\%2C-sin\%28b\%29\%7D\%2C\%7B0\%2Ccos\%28a\%29\%2C+sin\%28a\%29*cos\%28b\%29\%7D\%2C\%7B0\%2C-sin\%28a\%29\%2C+cos\%28a\%29+*+cos\%28b\%29\%7D\%7D\%5D}}．
+水平に静止すれば $f^A=g\ez$，センサ位置が自由落下すれば $f^A=0$ となる．
+回転中心から離れたセンサでは，回転による加速度も $a^W$ に含まれる．
 
-\subsubsection{具体例で実験}
-\autoref{subsubsec:test1}と同じシチュエーションを考える．
-角速度を求めようとすると
-\begin{equation}
-  \begin{pmatrix}
-    \alpha \\
-    \beta \\
-    \gamma
-  \end{pmatrix} =
-  \begin{pmatrix}
-    0 \\
-    \frac{\pi}{4} \\
-    0
-  \end{pmatrix}
-\end{equation}
-なので
-\begin{equation}
-  \boldsymbol{\omega}^{W} =
-  \begin{pmatrix}
-    \frac{\sqrt{2}}{2} & 0 & 0 \\
-    0 & 1 & 0 \\
-    - \frac{\sqrt{2}}{2} & 0 & 1
-  \end{pmatrix}
-  \begin{pmatrix}
-    \dot{\alpha} \\
-    0 \\
-    0
-  \end{pmatrix} =
-  \begin{pmatrix}
-    \frac{\sqrt{2}}{2} \dot{\alpha} \\
-    0 \\
-    -\frac{\sqrt{2}}{2} \dot{\alpha}
-  \end{pmatrix}
-\end{equation}
-\begin{equation}
-  \boldsymbol{\omega}^{A} =
-  \begin{pmatrix}
-    1 & 0 & - \frac{\sqrt{2}}{2} \\
-    0 & 1 & 0 \\
-    0 & 0 & \frac{\sqrt{2}}{2}
-  \end{pmatrix}
-  \begin{pmatrix}
-    \dot{\alpha} \\
-    0 \\
-    0
-  \end{pmatrix} =
-  \begin{pmatrix}
-    \dot{\alpha} \\
-    0 \\
-    0
-  \end{pmatrix}
-\end{equation}
-となり，確かに直感と合う．
+\stephead{速度も機体座標で表すとき}
+センサ位置の速度 $v^W=\rot v^A$ を微分して，式\eqref{eq:rot}を代入する．
+\begin{align*}
+ a^W&=\dot{\rot}v^A+\rot\dot v^A,\\
+ \rot\T a^W&=\rot\T\dot{\rot}v^A+\rot\T\rot\dot v^A
+             =\om^A\times v^A+\dot v^A,\\
+ f^A&=\dot v^A+\om^A\times v^A+g\rot\T\ez .
+\end{align*}
+座標軸自体が回る分を，外積の項で補っている．
 
-また，別のシチュエーションとして，
-ヨー方向に90度回転させた後に，world座標のピッチ方向に回転させた場合は，
-\begin{equation}
-  \begin{pmatrix}
-    \alpha \\
-    \beta \\
-    \gamma
-  \end{pmatrix} =
-  \begin{pmatrix}
-    0 \\
-    0 \\
-    \frac{\pi}{2}
-  \end{pmatrix}
-\end{equation}
-のとき，
-\begin{equation}
-  \boldsymbol{\omega}^{W} =
-  \begin{pmatrix}
-    0 & -1 & 0\\
-    1 & 0 & 0\\
-    0 & 0 & 1
-  \end{pmatrix}
-  \begin{pmatrix}
-    \dot{\alpha} \\
-    0 \\
-    0
-  \end{pmatrix} =
-  \begin{pmatrix}
-    0 \\
-    \dot{\alpha} \\
-    0
-  \end{pmatrix}
-\end{equation}
-\begin{equation}
-  \boldsymbol{\omega}^{A} =
-  \begin{pmatrix}
-    1 & 0 & 0\\
-    0 & 0 & 1\\
-    0 & -1 & 0
-  \end{pmatrix}
-  \begin{pmatrix}
-    \dot{\alpha} \\
-    0 \\
-    0
-  \end{pmatrix} =
-  \begin{pmatrix}
-    \dot{\alpha} \\
-    0 \\
-    0
-  \end{pmatrix}
-\end{equation}
-となり，確かに直感と合う．
-
-\subsection{回転行列とQuaternionの関係}\label{subsec:quat}
-\url{http://www.mss.co.jp/technology/report/pdf/18-07.pdf}が参考になる．
-
-\subsubsection{クォータニオンの定義}
-スカラー部を$q_0$，ベクトル部を$\boldsymbol{q} = (q_1, q_2, q_3)$として，
-$\tilde{\boldsymbol{q}} = (q_0, \boldsymbol{q})$とする．
-
-回転クォータニオンは
-\begin{equation}
-  \tilde{\boldsymbol{q}} = \cos \frac{\theta}{2} + \left(u_x \boldsymbol{i} + u_y \boldsymbol{j} + u_z \boldsymbol{k}\right) \sin \frac{\theta}{2}
-\end{equation}
-で，とある座標系$B$で表現された位置ベクトル$\boldsymbol{a}$を座標系は動かさずに位置ベクトルだけ回転させるときは$\boldsymbol{a}^{B}_{t+1} = \tilde{\boldsymbol{q}} \boldsymbol{a}^{B}_{t} \tilde{\boldsymbol{q}^{\ast}}$で，座標系を動かして位置ベクトルの先っぽにある点は動かさないときは$\boldsymbol{a}^{B_{t+1}} = \tilde{\boldsymbol{q}} \boldsymbol{a}^{B_{t}} \tilde{\boldsymbol{q}^{\ast}}$となる．
-
-ベクトルと掛け算するときは$\boldsymbol{a}=(a_x, a_y, a_z)$を$a_x \boldsymbol{i} + a_y \boldsymbol{j} + a_z \boldsymbol{k}$と見なして計算するというのがミソ\footnote{\url{http://mathtrain.jp/quaternion}}．例えば$(3,0,0)$を$x=z,y=0$の軸周りに60度回すとすると，回転クォータニオンは$\tilde{\boldsymbol{q}} = \frac{\sqrt{3}}{2} + \left(\frac{1}{\sqrt{2}} \boldsymbol{i} + \frac{1}{\sqrt{2}} \boldsymbol{k}\right) \frac{1}{2} = \frac{\sqrt{3}}{2} + \frac{1}{2\sqrt{2}} \boldsymbol{i} + \frac{1}{2\sqrt{2}} \boldsymbol{k}$なので，
-{\tiny
-  \begin{align}
-    \tilde{\boldsymbol{q}} \boldsymbol{a}^{B}_{t} \tilde{\boldsymbol{q}^{\ast}} &= \left(\frac{\sqrt{3}}{2} + \frac{1}{2\sqrt{2}} \boldsymbol{i} + \frac{1}{2\sqrt{2}} \boldsymbol{k}\right) \cdot 3 \boldsymbol{i} \cdot \left(\frac{\sqrt{3}}{2} - \frac{1}{2\sqrt{2}} \boldsymbol{i} - \frac{1}{2\sqrt{2}} \boldsymbol{k}\right)\\
-    &= \left(\frac{3\sqrt{3}}{2}\boldsymbol{i} - \frac{3}{2\sqrt{2}} + \frac{3}{2\sqrt{2}} \boldsymbol{j}\right) \cdot \left(\frac{\sqrt{3}}{2} - \frac{1}{2\sqrt{2}} \boldsymbol{i} - \frac{1}{2\sqrt{2}} \boldsymbol{k}\right)\\
-    &= \left(\frac{9}{4}\boldsymbol{i} + \frac{3\sqrt{3}}{4\sqrt{2}} + \frac{3\sqrt{3}}{4\sqrt{2}} \boldsymbol{j}\right) +
-    \left(-\frac{3\sqrt{3}}{4\sqrt{2}} + \frac{3}{8}\boldsymbol{i} + \frac{3}{8}\boldsymbol{k}\right) +
-    \left(\frac{3\sqrt{3}}{4\sqrt{2}}\boldsymbol{j} + \frac{3}{8}\boldsymbol{k} - \frac{3}{8}\boldsymbol{i}\right)\\
-    &= \frac{9}{4}\boldsymbol{i} + \frac{3\sqrt{3}}{2\sqrt{2}}\boldsymbol{j} + \frac{3}{4}\boldsymbol{k}
-  \end{align}
-}
-となって，回転後は$(\frac{9}{4}, \frac{3\sqrt{3}}{2\sqrt{2}}, \frac{3}{4})$となる．
-
-一般的にもできて，クォータニオンのベクトル部の掛け算は$\boldsymbol{u} \boldsymbol{j} = - \boldsymbol{u} \cdot \boldsymbol{j} + \boldsymbol{u} \times \boldsymbol{j}$なので
-{\tiny
-  \begin{align}
-    \boldsymbol{a}^{B}_{t+1} &= \tilde{\boldsymbol{q}} \boldsymbol{a}^{B}_{t} \tilde{\boldsymbol{q}^{\ast}}\\
-    &= \left(\cos \frac{\theta}{2} + \boldsymbol{u} \sin \frac{\theta}{2}\right) \boldsymbol{a} \left(\cos \frac{\theta}{2} - \boldsymbol{u} \sin \frac{\theta}{2}\right)\\
-    &= \left(\cos \frac{\theta}{2} \boldsymbol{a} - \boldsymbol{u} \cdot \boldsymbol{a} \sin \frac{\theta}{2} + \boldsymbol{u} \times \boldsymbol{a} \sin \frac{\theta}{2}\right) \left(\cos \frac{\theta}{2} - \boldsymbol{u} \sin \frac{\theta}{2}\right)\\
-    &= \left\{- \boldsymbol{u} \cdot \boldsymbol{a} \sin \frac{\theta}{2} + \left( \cos \frac{\theta}{2} \boldsymbol{a}  + \boldsymbol{u} \times \boldsymbol{a} \sin \frac{\theta}{2}\right)\right\} \left(\cos \frac{\theta}{2} - \boldsymbol{u} \sin \frac{\theta}{2}\right)\\
-    &= - \boldsymbol{u} \cdot \boldsymbol{a} \frac{\sin \theta}{2}
-    + \boldsymbol{u} \cdot \boldsymbol{a} \sin^2 \frac{\theta}{2} \boldsymbol{u}
-    + \left( \cos \frac{\theta}{2} \boldsymbol{a}  + \boldsymbol{u} \times \boldsymbol{a} \sin \frac{\theta}{2}\right) \left(\cos \frac{\theta}{2} - \boldsymbol{u} \sin \frac{\theta}{2}\right)\\
-    &= \left(\boldsymbol{u} \cdot \boldsymbol{a}\right)\boldsymbol{u} + \left\{\boldsymbol{a} - \left(\boldsymbol{u} \cdot \boldsymbol{a}\right)\boldsymbol{u}\right\} \cos \theta + \boldsymbol{u} \times \boldsymbol{a} \sin \theta
-  \end{align}
-}
-となって，綺麗にベクトル部だけ残る．
-
-\subsubsection{クォータニオンの定義}
-あるベクトル$\boldsymbol{a}_{t}$があって，回っていて，
-$t=t$のときのクォータニオンを$\tilde{\boldsymbol{q}}_{t}$，
-$t=t+\Delta t$のときのクォータニオンを$\tilde{\boldsymbol{q}}_{t+\Delta t}$とすると，
-\begin{align}
-  \boldsymbol{a}_{t+\Delta t} &= \tilde{\boldsymbol{q}}_{t+\Delta t} \boldsymbol{a}_{0} \tilde{\boldsymbol{q}}_{t+\Delta t}^{\ast}\\
-  &= \tilde{\boldsymbol{\Delta q}} \boldsymbol{a}_{t} \tilde{\boldsymbol{\Delta q}}^{\ast}\\
-  &= \tilde{\boldsymbol{\Delta q}} \tilde{\boldsymbol{q}}_{t} \boldsymbol{a}_{0} \tilde{\boldsymbol{q}}_{t}^{\ast} \tilde{\boldsymbol{\Delta q}}^{\ast}
-\end{align}
-となるので，
-\begin{equation}
-  \tilde{\boldsymbol{q}}_{t+\Delta t}= \tilde{\boldsymbol{\Delta q}} \tilde{\boldsymbol{q}}_{t}
-\end{equation}
-となる．
-ここで，$\tilde{\boldsymbol{\Delta q}}$は$\boldsymbol{s}^{W}$周りに微少量$\Delta \theta$だけ回転させたものと考えられて，
-\begin{equation}
-  \tilde{\boldsymbol{\Delta q}} = \cos \frac{\Delta \theta}{2} + \frac{\boldsymbol{s}^{W}}{\lVert \boldsymbol{s}^{W} \rVert} \sin \frac{\Delta \theta}{2} \simeq 1 + \frac{1}{2} \frac{\boldsymbol{s}^{W}}{\lVert \boldsymbol{s}^{W} \rVert} \Delta \theta
-\end{equation}
-となるので，
-\begin{align}
-  \dot{\tilde{\boldsymbol{q}}}_{t} &= \frac{\tilde{\boldsymbol{q}}_{t+\Delta t} - \tilde{\boldsymbol{q}}_{t}}{\Delta t}\\
-  &= \frac{\tilde{\boldsymbol{\Delta q}} \tilde{\boldsymbol{q}}_{t} - \tilde{\boldsymbol{q}}_{t}}{\Delta t}\\
-  &= \frac{\left(1 + \frac{1}{2} \frac{\boldsymbol{s}^{W}}{\lVert \boldsymbol{s}^{W} \rVert} \Delta \theta\right) \tilde{\boldsymbol{q}}_{t} - \tilde{\boldsymbol{q}}_{t}}{\Delta t}\\
-  &= \frac{1}{2} \frac{\boldsymbol{s}^{W}}{\lVert \boldsymbol{s}^{W} \rVert} \frac{\Delta \theta}{\Delta t} \tilde{\boldsymbol{q}}_{t}\\
-  &= \frac{1}{2} \boldsymbol{\omega}^{W} \tilde{\boldsymbol{q}}_{t}
-\end{align}
-と分かる．
-行列形式で表現すると
-{\tiny
-  \begin{align}
-    \dot{\tilde{\boldsymbol{q}}}_{t} &= \frac{1}{2} \boldsymbol{\omega}^{W} \tilde{\boldsymbol{q}}_{t}\\
-    &= \frac{1}{2}
-    \begin{pmatrix}
-      \omega_X\\
-      \omega_Y\\
-      \omega_Z
-    \end{pmatrix}
-    \left\{q_0 +
-    \begin{pmatrix}
-      q_1\\
-      q_2\\
-      q_3
-    \end{pmatrix}\right\}\\
-    &= \frac{1}{2}
-    \left\{
-    q_0
-    \begin{pmatrix}
-      \omega_X\\
-      \omega_Y\\
-      \omega_Z
-    \end{pmatrix}
-    - \left( \omega_X q_1 + \omega_Y q_2 + \omega_Z q_3 \right) +
-    \begin{pmatrix}
-      \omega_Y q_3 - \omega_Z q_2\\
-      \omega_Z q_1 - \omega_X q_3\\
-      \omega_X q_2 - \omega_Y q_1
-    \end{pmatrix}\right\}\\
-    &= \frac{1}{2}
-    \begin{pmatrix}
-      0 & - \omega_X & - \omega_Y & - \omega_Z\\
-      \omega_X & 0 & -\omega_Z & \omega_Y\\
-      \omega_Y & \omega_Z & 0 & -\omega_X\\
-      \omega_Z & - \omega_Y & \omega_X & 0
-    \end{pmatrix}
-    \begin{pmatrix}
-      q_0\\
-      q_1\\
-      q_2\\
-      q_3
-    \end{pmatrix}
-  \end{align}
-}
-となる．
-
-しかし，$\boldsymbol{\omega}^{W}$はworld座標系で表された角速度で，
-IMUが観測するのはlocal座標で表された角速度なので，
-ベクトルの回転ではなくて座標系の回転であるためにクォータニオンの順番が変わることに注意しつつ
-\begin{align}
-  & \boldsymbol{\omega}^{A} = \tilde{\boldsymbol{q}}^{\ast}_{t} \boldsymbol{\omega}^{W} \tilde{\boldsymbol{q}}_{t}\\
-  \Leftrightarrow& \boldsymbol{\omega}^{W} = \tilde{\boldsymbol{q}}_{t} \boldsymbol{\omega}^{A} \tilde{\boldsymbol{q}}^{\ast}_{t}
-\end{align}
-と変換しなくてはいけない．
-
-そうすると
-\begin{align}
-  \dot{\tilde{\boldsymbol{q}}}_{t} &= \frac{1}{2} \boldsymbol{\omega}^{W} \tilde{\boldsymbol{q}}_{t}\\
-  &= \frac{1}{2} \tilde{\boldsymbol{q}}_{t} \boldsymbol{\omega}^{A} \tilde{\boldsymbol{q}}^{\ast}_{t} \tilde{\boldsymbol{q}}_{t}\\
-    &= \frac{1}{2} \tilde{\boldsymbol{q}}_{t} \boldsymbol{\omega}^{A}
-\end{align}
-
-これを行列形式で書くと
-\begin{equation}
-  \dot{\tilde{\boldsymbol{q}}}_{t} =
-  \frac{1}{2}
-  \begin{pmatrix}
-    0        & -\omega_x & -\omega_y & -\omega_z\\
-    \omega_x &         0 &  \omega_z & -\omega_y\\
-    \omega_y & -\omega_z &         0 &  \omega_x\\
-    \omega_z &  \omega_y &  \omega_x &         0
-  \end{pmatrix}
-  \begin{pmatrix}
-    q_0\\
-    q_1\\
-    q_2\\
-    q_3
-  \end{pmatrix}
-\end{equation}
-のように中身がちょっと変わるので，注意．
-
-\subsection{加速度と回転の関係}\label{subsec:acc}
-わかった気になっていたけど，よく分かっていない．
-
-回転しながら自由落下しているIMUは加速度としてどんな値を返すか，が分かれば良さそう．
-
-\subsection{クォータニオンと回転行列の関係}\label{subsec:quat-dcm}
-
-\url{http://jp.mathworks.com/help/aeroblks/quaternionstodirectioncosinematrix.html}が参考になる．
-\begin{gather}
-  \boldsymbol{p}^{A} = {}^{W}_{A}\boldsymbol{R}^{T} \boldsymbol{p}^{W}\\
-  \boldsymbol{p}^{A} = \tilde{\boldsymbol{q}}^{\ast} \boldsymbol{p}^{W} \tilde{\boldsymbol{q}}
-\end{gather}
-であることに注目して，クォータニオンの演算を書き下すと
-{\tiny
-  \begin{align}
-    \boldsymbol{p}^{A} &= \tilde{\boldsymbol{q}}^{\ast} \boldsymbol{p}^{W} \tilde{\boldsymbol{q}}\\
-    &= \left(q_0 - \boldsymbol{q}\right) \boldsymbol{p}^{W} \left(q_0 + \boldsymbol{q}\right)\\
-    &= q_0^2 \boldsymbol{p}^{W} - 2 \left(\boldsymbol{q} \times \boldsymbol{p}^{W}\right) q_0 + \left(\boldsymbol{q} \cdot \boldsymbol{p}^{W}\right) \boldsymbol{q} - \left(\boldsymbol{q} \times \boldsymbol{p}^{W}\right) \times \boldsymbol{q}\\
-    &= q_0^2 \boldsymbol{p}^{W} - 2 \left(\boldsymbol{q} \times \boldsymbol{p}^{W}\right) q_0 + \left(\boldsymbol{q} \cdot \boldsymbol{p}^{W}\right) \boldsymbol{q} + \left(\boldsymbol{q} \cdot \boldsymbol{p}^{W}\right) \boldsymbol{q} - \left(\boldsymbol{q} \cdot \boldsymbol{q}\right) \boldsymbol{p}^{W}\\
-    &= \left(q_0^2 - \boldsymbol{q} \cdot \boldsymbol{q}\right) \boldsymbol{p}^{W} - 2 \left(\boldsymbol{q} \times \boldsymbol{p}^{W}\right) q_0 + 2\left(\boldsymbol{q}^{T} \boldsymbol{p}^{W}\right) \boldsymbol{q}\\
-    &= \left(q_0^2 - \boldsymbol{q} \cdot \boldsymbol{q}\right) \boldsymbol{p}^{W} - 2 q_0 \left(\boldsymbol{q} \times \boldsymbol{p}^{W}\right) + 2 \boldsymbol{q} \left(\boldsymbol{q}^{T} \boldsymbol{p}^{W}\right)\\
-    &= \left(q_0^2 - \boldsymbol{q} \cdot \boldsymbol{q}\right) \boldsymbol{E} \boldsymbol{p}^{W} - 2q_0 [\boldsymbol{q}]_{\times} \boldsymbol{p}^{W} + 2 \boldsymbol{q} \boldsymbol{q}^{T} \boldsymbol{p}^{W}\\
-    &= \left\{\left(q_0^2 - \boldsymbol{q} \cdot \boldsymbol{q}\right) \boldsymbol{E} - 2q_0 [\boldsymbol{q}]_{\times} + 2 \boldsymbol{q} \boldsymbol{q}^{T}\right\} \boldsymbol{p}^{W}\\
-    &= \begin{pmatrix}
-      q_0^2+q_1^2-q_2^2-q_3^2 & 2\left(q_0 q_3 + q_1 q_2\right) & 2\left(- q_0 q_2 + q_1 q_3\right)\\
-      2\left(- q_0 q_3 + q_2 q_1\right) & q_0^2-q_1^2+q_2^2-q_3^2 & 2\left(q_0 q_1 + q_2 q_3\right)\\
-      2\left(q_0 q_2 + q_3 q_1\right) & 2\left(- q_0 q_1 + q_3 q_2\right) & q_0^2-q_1^2-q_2^2+q_3^2
-    \end{pmatrix}
-    \boldsymbol{p}^{W}
-  \end{align}
-}
-となるので，
-\begin{equation}
-  {}^{W}_{A}\boldsymbol{R} =
-  {\tiny
-    \begin{pmatrix}
-      q_0^2+q_1^2-q_2^2-q_3^2 & 2\left(- q_0 q_3 + q_2 q_1\right) & 2\left(q_0 q_2 + q_3 q_1\right)\\
-      2\left(q_0 q_3 + q_1 q_2\right) & q_0^2-q_1^2+q_2^2-q_3^2 & 2\left(- q_0 q_1 + q_3 q_2\right)\\
-      2\left(- q_0 q_2 + q_1 q_3\right) & 2\left(q_0 q_1 + q_2 q_3\right) & q_0^2-q_1^2-q_2^2+q_3^2
-    \end{pmatrix}
-  }
-\end{equation}
-となる．
-\autoref{eq:DCM}の
-\begin{equation}
-  {}^{W}_{A}\boldsymbol{R} = {\tiny \begin{pmatrix}
-      \cos \beta \cos \gamma & \sin \alpha \sin \beta \cos \gamma - \cos \alpha \sin \gamma & \cos \alpha \sin \beta \cos \gamma + \sin \alpha \sin \gamma \\
-      \cos \beta \sin \gamma & \sin \alpha \sin \beta \sin \gamma + \cos \alpha \cos \gamma & \cos \alpha \sin \beta \sin \gamma - \sin \alpha \cos \gamma \\
-      -\sin \beta & \sin \alpha \cos \beta & \cos \alpha \cos \beta
-  \end{pmatrix}}
-\end{equation}
-と比較して，いいとこ取りをすると
-\begin{align}
-  \cos \beta \cos \gamma &= q_0^2+q_1^2-q_2^2-q_3^2\\
-  \cos \beta \sin \gamma &= 2\left(q_0 q_3 + q_1 q_2\right)\\
-  -\sin \beta &= 2\left(- q_0 q_2 + q_1 q_3\right)\\
-  \sin \alpha \cos \beta &= 2\left(q_0 q_1 + q_2 q_3\right)\\
-  \cos \alpha \cos \beta &= q_0^2-q_1^2-q_2^2+q_3^2
-\end{align}
-なので，
-\begin{equation}
-  \begin{pmatrix}
-    \alpha\\
-    \beta\\
-    \gamma
-  \end{pmatrix} =
-  \begin{pmatrix}
-    \arctan \frac{2\left(q_0 q_1 + q_2 q_3\right)}{q_0^2-q_1^2-q_2^2+q_3^2}\\
-    \arcsin \left\{-2\left(- q_0 q_2 + q_1 q_3\right)\right\}\\
-    \arctan \frac{2\left(q_0 q_3 + q_1 q_2\right)}{q_0^2+q_1^2-q_2^2-q_3^2}
-  \end{pmatrix}
+\topic{ロール・ピッチ・ヨーの回転を合成する}\label{subsec:rpy}
+ロール $\alpha$，ピッチ $\beta$，ヨー $\gamma$ をまとめて
+$\theta=(\alpha,\beta,\gamma)\T$ と書く．
+以下では Z--Y--X の順に動く軸の周りに回す．$c_\alpha=\cos\alpha$，
+$s_\alpha=\sin\alpha$ などと略記する．
+\[
+ \rot_x=\begin{pmatrix}1&0&0\\0&c_\alpha&-s_\alpha\\0&s_\alpha&c_\alpha\end{pmatrix},
+ \quad\rot_y=\begin{pmatrix}c_\beta&0&s_\beta\\0&1&0\\-s_\beta&0&c_\beta\end{pmatrix},
+ \quad\rot_z=\begin{pmatrix}c_\gamma&-s_\gamma&0\\s_\gamma&c_\gamma&0\\0&0&1\end{pmatrix}.
+\]
+まず $\rot_y\rot_x$ を作る．その第 1，2 行を $\rot_z$ で混ぜ，第 3 行はそのまま残す．
+\[
+ \rot_y\rot_x=\begin{pmatrix}
+ c_\beta&s_\beta s_\alpha&s_\beta c_\alpha\\
+ 0&c_\alpha&-s_\alpha\\
+ -s_\beta&c_\beta s_\alpha&c_\beta c_\alpha
+ \end{pmatrix}.
+\]
+\begin{equation}\label{eq:DCM}
+ \begin{aligned}
+ \rot &= \rot_z(\gamma)\rot_y(\beta)\rot_x(\alpha)\\
+ &=\begin{pmatrix}
+ c_\gamma c_\beta & c_\gamma s_\beta s_\alpha-s_\gamma c_\alpha & c_\gamma s_\beta c_\alpha+s_\gamma s_\alpha\\
+ s_\gamma c_\beta & s_\gamma s_\beta s_\alpha+c_\gamma c_\alpha & s_\gamma s_\beta c_\alpha-c_\gamma s_\alpha\\
+ -s_\beta & c_\beta s_\alpha & c_\beta c_\alpha
+ \end{pmatrix}.
+ \end{aligned}
 \end{equation}
 
-これは解の一つを見つけただけであって，唯一の解ではない．
-本当はもう一つある．オイラー角は一意には決まらない．
+\stephead{積を微分して各軸の寄与を取り出す}
+$X_i=[\bm e_i]_\times$ と置く．例えば $\rot_x$ の各成分を微分すると，
+\[
+ \dot{\rot}_x=\dot\alpha\begin{pmatrix}
+ 0&0&0\\0&-s_\alpha&-c_\alpha\\0&c_\alpha&-s_\alpha
+ \end{pmatrix}=\dot\alpha X_x\rot_x .
+\]
+他の二軸でも同様に計算し，積の微分を使う．
+\begin{align*}
+ \dot{\rot}
+  &=\dot{\rot}_z\rot_y\rot_x+\rot_z\dot{\rot}_y\rot_x+\rot_z\rot_y\dot{\rot}_x,\\
+ \dot{\rot}\rot\T
+  &=\dot\gamma X_z+\dot\beta\rot_z X_y\rot_z\T
+    +\dot\alpha\rot_z\rot_y X_x\rot_y\T\rot_z\T .
+\end{align*}
+$\rot[a]_\times\rot\T=[\rot a]_\times$ で外積行列をベクトルに戻す．
+\begin{align*}
+ \om^W&=\rot_z\rot_y\bm e_x\,\dot\alpha
+       +\rot_z\bm e_y\,\dot\beta+\ez\,\dot\gamma\\
+ &=\begin{pmatrix}c_\gamma c_\beta&-s_\gamma&0\\
+ s_\gamma c_\beta&c_\gamma&0\\-s_\beta&0&1\end{pmatrix}\dot\theta .
+\end{align*}
 
-ちなみに，クォータニオンとオイラー角は \url{https://en.wikipedia.org/wiki/Conversion_between_quaternions_and_Euler_angles}より
-\begin{align}
-  {}^{W}_{A}\boldsymbol{R} &= \boldsymbol{R}_{z}(\gamma) \boldsymbol{R}_{y}(\beta) \boldsymbol{R}_{x}(\alpha)\\
-  &=
-  \begin{pmatrix}
-    \cos \frac{\gamma}{2}\\
-    0\\
-    0\\
-    \sin \frac{\gamma}{2}
-  \end{pmatrix}
-  \begin{pmatrix}
-    \cos \frac{\beta}{2}\\
-    0\\
-    \sin \frac{\beta}{2}\\
-    0
-  \end{pmatrix}
-  \begin{pmatrix}
-    \cos \frac{\alpha}{2}\\
-    \sin \frac{\alpha}{2}\\
-    0\\
-    0
-  \end{pmatrix}\\
-  &=
-  \begin{pmatrix}
-    \cos \frac{\alpha}{2} \cos \frac{\beta}{2} \cos \frac{\gamma}{2} + \sin \frac{\alpha}{2} \sin \frac{\beta}{2} \sin \frac{\gamma}{2}\\
-         {\color{red} \sin \frac{\alpha}{2}} \cos \frac{\beta}{2} \cos \frac{\gamma}{2} - {\color{red} \cos \frac{\alpha}{2}} \sin \frac{\beta}{2} \sin \frac{\gamma}{2}\\
-         \cos \frac{\alpha}{2} {\color{red} \sin \frac{\beta}{2}} \cos \frac{\gamma}{2} + \sin \frac{\alpha}{2} {\color{red} \cos \frac{\beta}{2}} \sin \frac{\gamma}{2}\\
-         \cos \frac{\alpha}{2} \cos \frac{\beta}{2} {\color{red} \sin \frac{\gamma}{2}} - \sin \frac{\alpha}{2} \sin \frac{\beta}{2} {\color{red} \cos \frac{\gamma}{2}}
-  \end{pmatrix}
-\end{align}
+\topic{ジャイロ出力から角度の変化を解く}
+左から $\rot\T=\rot_x\T\rot_y\T\rot_z\T$ を掛け，各列で打ち消し合う回転を消す．
+\begin{align*}
+ \rot\T\rot_z\rot_y\bm e_x &= \rot_x\T\bm e_x=\bm e_x,\\
+ \rot\T\rot_z\bm e_y &= \rot_x\T\bm e_y=(0,c_\alpha,-s_\alpha)\T,\\
+ \rot\T\ez &= \rot_x\T\rot_y\T\ez
+ =\rot_x\T(-s_\beta,0,c_\beta)\T=(-s_\beta,s_\alpha c_\beta,c_\alpha c_\beta)\T .
+\end{align*}
+この 3 列を並べると，ジャイロが測る角速度と角度の時間微分の関係が得られる．
+\[
+ \om^A=
+ \underbrace{\begin{pmatrix}
+  1&0&-s_\beta\\0&c_\alpha&s_\alpha c_\beta\\0&-s_\alpha&c_\alpha c_\beta
+ \end{pmatrix}}_{E(\theta)}\dot\theta,\qquad \det E=c_\beta .
+\]
+\stephead{第 2 行と第 3 行の連立方程式を解く}
+$\om^A=(\omega_x,\omega_y,\omega_z)\T$ とおく．第 2，3 行にそれぞれ
+$c_\alpha,-s_\alpha$ を掛けて足すと $\dot\gamma$ の係数が消える．
+\begin{align*}
+ c_\alpha\omega_y-s_\alpha\omega_z
+ &=(c_\alpha^2+s_\alpha^2)\dot\beta
+   +(c_\alpha s_\alpha-s_\alpha c_\alpha)c_\beta\dot\gamma=\dot\beta,\\
+ s_\alpha\omega_y+c_\alpha\omega_z
+ &=(s_\alpha c_\alpha-c_\alpha s_\alpha)\dot\beta
+   +(s_\alpha^2+c_\alpha^2)c_\beta\dot\gamma=c_\beta\dot\gamma .
+\end{align*}
+$c_\beta\ne0$ のとき，後者から $\dot\gamma$ を求めて第 1 行に代入する．
+\[
+ \dot\alpha=\omega_x+s_\beta\dot\gamma
+ =\omega_x+\tan\beta(s_\alpha\omega_y+c_\alpha\omega_z).
+\]
+三つの式をまとめると，
+\begin{equation}\label{eq:rpy-gyro}
+ \dot\theta=T(\theta)\om^A,\qquad T=E^{-1}=
+ \begin{pmatrix}
+ 1&s_\alpha\tan\beta&c_\alpha\tan\beta\\
+ 0&c_\alpha&-s_\alpha\\
+ 0&s_\alpha/c_\beta&c_\alpha/c_\beta
+ \end{pmatrix}.
+\end{equation}
 
-wikipediaの式を写しただけで，検算はしていない．
+\note{ヨー角が $90^\circ$ の場合}{$\alpha=\beta=0,\ \gamma=\pi/2$ なら，
+世界の $y$ 軸は機体の $x$ 軸と重なる．世界の $y$ 軸周りに角速度 $\omega$ で回すと，
+$\om^A=(\omega,0,0)\T$ で，増えるのはロール角である．}
+
+\topic{重力から分かる角度，分からない角度}
+\stephead{加速度計から傾きを取り出す}
+センサ位置の加速度が重力に比べて十分小さければ，式\eqref{eq:acc}は
+式\eqref{eq:DCM}の第 3 行だけで決まる．
+\[
+  f^A\simeq g\rot\T\ez=g(-s_\beta,\ s_\alpha c_\beta,\ c_\alpha c_\beta)\T .
+\]
+$|\beta|<\pi/2$ の範囲では $c_\beta>0$ となる．理想出力の第 2，3 成分から
+ロール角に依存する部分を取り除くには，二乗して足せばよい．
+\begin{align*}
+ f_y^2+f_z^2
+ &=(g s_\alpha c_\beta)^2+(g c_\alpha c_\beta)^2
+ =g^2c_\beta^2(s_\alpha^2+c_\alpha^2)=g^2c_\beta^2,\\
+ \sqrt{f_y^2+f_z^2}&=g|c_\beta|=gc_\beta .
+\end{align*}
+この値を使えば，それぞれの角度の正弦と余弦が並ぶ．
+\[
+ (f_y,f_z)=gc_\beta(\sin\alpha,\cos\alpha),\qquad
+ (-f_x,\sqrt{f_y^2+f_z^2})=g(\sin\beta,\cos\beta).
+\]
+係数はどちらも正なので，象限を保つ $\atan(y,x)$ を使える．
+加速度計の出力を $(f_x,f_y,f_z)\T$ とすると，角度の観測値は
+\[
+ z_\alpha=\atan(f_y,f_z),\qquad
+ z_\beta=\atan(-f_x,\sqrt{f_y^2+f_z^2}) .
+\]
+例えば，静止した機体をロール軸の周りに $30^\circ$ 傾けたとき，
+$f^A/g=(0,1/2,\sqrt{3}/2)\T$ から $(z_\alpha,z_\beta)=(30^\circ,0^\circ)$ を得る．
+この姿勢のまま世界の鉛直軸の周りに回して静止させても，出力は同じである．
+
+\stephead{ヨーを変えても観測が変わらないことを示す}
+$\rot_z(\gamma)\T\ez=\ez$ だから，積を逆順に転置すると
+\[
+ g\rot\T\ez=g\rot_x\T\rot_y\T\rot_z\T\ez=g\rot_x\T\rot_y\T\ez .
+\]
+ヨー角の値は右辺から消える．一方，$c_\beta=0$ なら $f_y=f_z=0$ で
+$\atan(f_y,f_z)$ も定義できない．例えば $\beta=\pi/2$ を式\eqref{eq:DCM}に代入すると，
+\[
+ \rot=\begin{pmatrix}
+ 0&\sin(\alpha-\gamma)&\cos(\alpha-\gamma)\\
+ 0&\cos(\alpha-\gamma)&-\sin(\alpha-\gamma)\\
+ -1&0&0
+ \end{pmatrix}.
+\]
+この姿勢では，回転行列全体が分かっていてもロール角とヨー角の差しか決まらない．
+
+\note{二つの限界を区別する}{$\beta=\pm90^\circ$ で式\eqref{eq:rpy-gyro}が使えなくなるのは
+角度表現の特異点である．一方，重力の式に $\gamma$ が現れないのは観測の性質であり，
+クォータニオンを使っても重力だけから絶対方位は求まらない．}
