@@ -4,7 +4,9 @@
 
 ### 数式メモ
 TeX関連は https://github.com/eisoku9618/report を``subtree add``した
-- [KalmanFilter](https://github.com/eisoku9618/kuroiwa_demos/releases/latest) の kf.pdf
+- [姿勢推定のためのカルマンフィルタ（PDF）](tex/KalmanFilter/kf.pdf) ・ [LaTeX 原稿](tex/KalmanFilter/kf.tex)
+  - [hrpsys-base #1259](https://github.com/fkanehiro/hrpsys-base/issues/1259) で議論された[旧版](https://github.com/eisoku9618/kuroiwa_demos/releases/tag/v1.0.4)の式 (229) は，改訂版の 8〜11 ページで扱う．
+  - 組版は日本語対応の XeLaTeX で `make -C tex KalmanFilter/kf.tex`．数値例とヤコビアンの検算は `python3 tex/KalmanFilter/codes/check_derivation.py`（NumPy 使用）．
 
 ### PRMLメモ
 - [PRMLを読んで学んだこと](https://github.com/eisoku9618/kuroiwa_demos/blob/master/PRML/README.md)

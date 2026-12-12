@@ -1,0 +1,107 @@
+\pdfbookmark[0]{姿勢推定のためのカルマンフィルタ}{title}
+{\sffamily\bfseries\huge 姿勢推定のためのカルマンフィルタ\par}
+{\large\color{sea}ジャイロの積分誤差を，加速度計でどう補正するか\par}
+\medskip
+
+静止した IMU のジャイロが毎秒 $0.1^\circ$ を出し続けると，積分した角度は
+1 分で $6^\circ$ ずれる．一方，静止中の加速度計は，重力の向きから傾きを教えてくれる．
+この二つの情報から，傾きとジャイロのゼロ点のずれ（バイアス）を同時に推定する．
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,>=Stealth,
+  stage/.style={rounded corners=3pt,minimum width=4.35cm,minimum height=1.5cm,
+    align=center,fill=mist,font=\sffamily},
+  flow/.style={->,thick,sea}]
+  \node[stage] (old) at (0,0) {前回の推定\\$\hat x_k^+,\ P_k^+$};
+  \node[stage] (pre) at (5.35,0) {予測\\$\hat x_{k+1}^-,\ P_{k+1}^-$};
+  \node[stage,fill=ink,text=white] (post) at (10.7,0) {観測による更新\\$\hat x_{k+1}^+,\ P_{k+1}^+$};
+  \draw[flow] (old) -- (pre);
+  \draw[flow] (pre) -- (post);
+  \draw[flow] (5.35,1.45) node[above,font=\small\sffamily]{ジャイロ $u_{k+1}$} -- (pre);
+  \draw[flow] (10.7,1.45) node[above,font=\small\sffamily]{加速度計からの観測 $z_{k+1}$} -- (post);
+  \draw[flow,rounded corners] (post.south) -- ++(0,-.65) -| (old.south);
+  \node[fill=white,text=sea,font=\small\sffamily] at (5.35,-1.4) {次の時刻へ};
+\end{tikzpicture}
+\end{center}
+
+\stephead{状態と観測を分ける}
+まず，線形モデルで考える．$x_k$ は真の状態，$\hat x_k$ は推定値とする．
+上付きの $-$ はその時刻の観測を使う前，$+$ は使った後を表す．
+$u_{k+1}$ は区間 $(t_k,t_{k+1}]$ に対応する入力とする．
+\begin{align}
+  x_{k+1} &= F_k x_k+B_k u_{k+1}+w_k, &
+  \cov(w_k)&=Q_k, \label{eq:process}\\
+  z_{k+1} &= H_{k+1}x_{k+1}+v_{k+1}, &
+  \cov(v_{k+1})&=R_{k+1}. \label{eq:observation}
+\end{align}
+初期誤差と各時刻の雑音は平均ゼロで互いに独立とする．
+$Q_k$ は一区間で状態に加わる誤差，$R_{k+1}$ は観測誤差の共分散である．
+
+\stephead{予測では前回の誤差も伝わる}
+推定誤差を $e=x-\hat x$，その共分散を $P=\mathbb E[ee\T]$ とおく．
+式\eqref{eq:process}から予測値を引くと $e_{k+1}^-=F_ke_k^++w_k$ となる．
+$e_k^+$ と $w_k$ の交差項は期待値を取ると消えるので，
+\begin{equation}\label{eq:predict}
+  \boxed{\hat x_{k+1}^-=F_k\hat x_k^+ + B_k u_{k+1},\qquad
+         P_{k+1}^-= F_k P_k^+ F_k\T + Q_k .}
+\end{equation}
+
+\stephead{このノートの読み方}
+\guide{sec:gain}{カルマンゲインを導く}
+\guide{sec:knowledge_about_rotation}{座標系，角速度，加速度計の出力をそろえる}
+\guide{sec:rpy_kalman_filter}{ロール角とバイアスの推定を数値で追う}
+\guide{sec:quaternion_kalman_filter}{クォータニオンで三次元の姿勢を推定する}
+\guide{sec:noise}{旧版の式 (229) を見直す}
+\guide{sec:hrpsys}{hrpsys-base \#1259 の修正案を比較する}
+
+\topic{観測をどれだけ信じるか}\label{sec:gain}
+ここではすべて時刻 $k+1$ の量なので，時刻の添字を省く．
+観測と予測の差 $y$ をイノベーションと呼ぶ．式\eqref{eq:observation}より，
+\[
+ y=z-H\hat x^-=He^-+v,\qquad S=\cov(y)=HP^-H\T+R .
+\]
+$S$ には予測の不確かさも含まれる．以下では $R$ を正定値とし，$S$ の逆行列が存在するとする．
+
+\stephead{更新後の誤差を求める}
+差 $y$ のうちどれだけを推定値に反映するかを，行列 $K$ で決める．
+\[
+ \hat x^+=\hat x^-+Ky,\qquad
+ e^+=x-\hat x^+=(I-KH)e^- -Kv .
+\]
+$e^-$ と $v$ は無相関だから，更新後の共分散は次の Joseph 形式になる．
+\begin{equation}\label{eq:joseph}
+ P^+(K)=(I-KH)P^-(I-KH)\T+KRK\T .
+\end{equation}
+
+\stephead{平方完成で最適なゲインを選ぶ}
+式\eqref{eq:joseph}を展開し，$K$ の二次項を $KSK\T$ にまとめる．
+$K_\star=P^-H\T S^{-1}$ とおけば，$K_\star S=P^-H\T$ なので，
+\begin{align*}
+ P^+(K)&=P^- -KH P^- -P^-H\T K\T+KSK\T\\
+       &=P^- -K_\star S K_\star\T
+           +\underbrace{(K-K_\star)S(K-K_\star)\T}_{\text{半正定値}} .
+\end{align*}
+最後の項は任意の方向で分散を増やすか，そのままにする．
+$K=K_\star$ ならこの項が消え，すべての方向で誤差分散が最小になる．
+\begin{equation}\label{eq:gain}
+ \boxed{K=P^-H\T S^{-1},\quad \hat x^+=\hat x^-+Ky,\quad P^+=P^- - KSK\T .}
+\end{equation}
+このとき $P^+=(I-KH)P^-$ とも書ける．実装では $SK\T=HP^-$ を解き，
+丸め誤差の影響を抑えるために式\eqref{eq:joseph}で更新できる．
+
+\stephead{角度を直接測れるなら}
+一次元で $H=1$ とすると，$K=P^-/(P^-+R)$ となる．予測が $10^\circ$，
+観測が $15^\circ$，それぞれの標準偏差が $2^\circ$ と $4^\circ$ なら，
+$K=4/(4+16)=0.2$ で，観測との差 $5^\circ$ のうち $1^\circ$ だけ動く．
+\begin{center}
+\begin{tikzpicture}[x=2.3cm]
+  \draw[slate!60] (-.4,0)--(5.4,0);
+  \foreach \x in {0,...,5} \draw[slate] (\x,.07)--(\x,-.07);
+  \draw[sea,line width=2pt,-{Stealth}] (0,0)--(1,0);
+  \fill[ink] (0,0) circle (2.4pt) node[below=5pt]{予測 $10^\circ$};
+  \fill[sea] (1,0) circle (2.4pt) node[above=5pt]{更新後 $11^\circ$};
+  \fill[rust] (5,0) circle (2.4pt) node[below=5pt]{観測 $15^\circ$};
+\end{tikzpicture}
+\end{center}
+\note{分散で重みが変わる}{観測の分散 $R$ が大きいほど予測を残す．
+逆に予測の分散 $P^-$ が大きいほど，観測に近づける．}

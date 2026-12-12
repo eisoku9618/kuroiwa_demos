@@ -1,432 +1,104 @@
-\section{オイラー角表現のKalmanFilter} \label{sec:rpy_kalman_filter}
-ここでいうオイラー角はZXYオイラー角で，ロール・ピッチ・ヨーのこと．
+\topic{ロール角とバイアスを同時に推定する}\label{sec:rpy_kalman_filter}
+水平付近で $T(\theta)\simeq I_3$ と近似し，ロールの一軸に注目する．
+ジャイロ出力を $u=\omega_x^A+b+n_g$ とする．$b$ はゆっくり変わるバイアス，
+$n_g$ は一回の角速度測定に加わる雑音である．
 
-IMUが観測する角速度とRPYの関係式は
-\begin{equation}
-  \begin{pmatrix}
-    \dot{\alpha}\\
-    \dot{\beta}\\
-    \dot{\gamma}
-  \end{pmatrix} =
-  \begin{pmatrix}
-    1 & \frac{\sin \alpha \sin \beta}{\cos \beta} & \frac{\cos \alpha \sin \beta}{\cos \beta} \\
-    0 & \cos \alpha & - \sin \alpha \\
-    0 & \frac{\sin \alpha}{\cos \beta} & \frac{\cos \alpha}{\cos \beta}
-  \end{pmatrix}
-  \begin{pmatrix}
-    \omega_x\\
-    \omega_y\\
-    \omega_z
-  \end{pmatrix}\label{eq:rpy-gyro}
+\stephead{角度を積分し，バイアスを引く}
+一区間の長さを $d=\dd$，状態を $x=(\alpha,b)\T$ とする．
+区間の初めのバイアスを使い，区間の終わりに独立な増分 $\eta_b$ を加えるモデルでは，
+\begin{align*}
+ \alpha_{k+1}&=\alpha_k+d(u_{k+1}-b_k)+\eta_\alpha-d\,n_g,\\
+ b_{k+1}&=b_k+\eta_b,\qquad z_{k+1}=\alpha_{k+1}+v_{k+1}.
+\end{align*}
+$\eta_\alpha$ は角度のモデル化誤差である．式\eqref{eq:process}，\eqref{eq:observation}の行列は
+\[
+ F=\begin{pmatrix}1&-d\\0&1\end{pmatrix},\qquad
+ B=\begin{pmatrix}d\\0\end{pmatrix},\qquad H=\begin{pmatrix}1&0\end{pmatrix}.
+\]
+三つの雑音が独立なら $Q=\diag(d^2\sigma_g^2+\operatorname{Var}\eta_\alpha,
+\operatorname{Var}\eta_b)$．ここで $\sigma_g^2$ は $n_g$ の分散，
+$R$ は加速度から得た角度の観測誤差分散である．
+
+\stephead{相互共分散が生まれる}
+前回の共分散を $P_k^+=\left(\begin{smallmatrix}p&c\\c&s\end{smallmatrix}\right)$，
+$Q=\diag(q_\alpha,q_b)$ とおく．式\eqref{eq:predict}を成分で書くと，
+\begin{equation}\label{eq:one}
+ P_{k+1}^-=\begin{pmatrix}a&h\\h&j\end{pmatrix}
+ =\begin{pmatrix}
+ p-2dc+d^2s+q_\alpha & c-ds\\
+ c-ds & s+q_b
+ \end{pmatrix}.
 \end{equation}
-で，自身が加速していない場合の加速度と姿勢の関係式は
-\begin{align}
-  \begin{pmatrix}
-    acc_x\\
-    acc_y\\
-    acc_z
-  \end{pmatrix} &= {}^{W}_{A}\boldsymbol{R}^{T} \boldsymbol{g}^{W}\\
-  &= \begin{pmatrix}
-    -\sin \beta\\
-    \sin \alpha \cos \beta\\
-    \cos \alpha \cos \beta
-  \end{pmatrix}
-  g
-\end{align}
+$c=0$ から始めても，$s>0$ なら $h=-ds<0$ になる．バイアスを大きく見積もるほど，
+ジャイロ出力から引きすぎて角度を小さく予測するためである．
 
-\autoref{eq:rpy-gyro}を$\alpha = 0$，$\beta = 0$で近似すれば線形＋互いに素にできるし，
-近似しなければEKFでできる．
-EKFの場合は$\beta = \frac{\pi}{2}$で\autoref{eq:rpy-gyro}が0除算してしまって破綻する．
+\stephead{角度の観測でバイアスも直せる理由}
+$y=z_{k+1}-\hat\alpha_{k+1}^-$，$S=a+R$ として，式\eqref{eq:gain}に代入する．
+\begin{align}
+ K&=\frac{1}{S}\begin{pmatrix}a\\h\end{pmatrix},&
+ P_{k+1}^+&=\begin{pmatrix}aR/S&hR/S\\ hR/S&j-h^2/S\end{pmatrix},\label{eq:one-update}\\
+ \hat\alpha_{k+1}^+&=\hat\alpha_{k+1}^-+\frac aS y,&
+ \hat b_{k+1}^+&=\hat b_{k+1}^-+\frac hS y .\notag
+\end{align}
+\note{符号の確認}{予測角が観測より小さいと $y>0$．$h<0$ ならバイアスの推定値が下がり，
+次の予測でジャイロ出力から差し引く量が減る．}
 
-\subsection{線形カルマンフィルタ}
-\subsubsection{事前準備}
-関係式（ゼロ点付近で近似）
-\begin{equation}
-  \begin{pmatrix}
-    \dot{\alpha}\\
-    \dot{\beta}\\
-    \dot{\gamma}
-  \end{pmatrix} =
-  \begin{pmatrix}
-    1 & 0 & 0 \\
-    0 & 1 & 0 \\
-    0 & 0 & 1
-  \end{pmatrix}
-  \begin{pmatrix}
-    \omega_x\\
-    \omega_y\\
-    \omega_z
-  \end{pmatrix}
-\end{equation}
-内部状態（オイラー角＋その微分（角速度）のバイアス）
-\begin{equation}
-  \boldsymbol{x} =
-  \begin{pmatrix}
-    \alpha\\
-    \beta\\
-    \gamma\\
-    b_{w_x}\\
-    b_{w_y}\\
-    b_{w_z}
-  \end{pmatrix}
-\end{equation}
-予測（互いに独立しているので，decouple可能）
-{\tiny
-  \begin{equation}
-    \boldsymbol{x}_{k+1}^{-} =
-    \begin{pmatrix}
-      1 & 0 & 0 & -\Delta t & 0 & 0\\
-      0 & 1 & 0 & 0 & -\Delta t & 0\\
-      0 & 0 & 1 & 0 & 0 & -\Delta t\\
-      0 & 0 & 0 & 1 & 0 & 0\\
-      0 & 0 & 0 & 0 & 1 & 0\\
-      0 & 0 & 0 & 0 & 0 & 1
-    \end{pmatrix}
-    \boldsymbol{x}_{k}^{+} +
-    \begin{pmatrix}
-      \Delta t & 0 & 0\\
-      0 & \Delta t & 0\\
-      0 & 0 & \Delta t\\
-      0 & 0 & 0\\
-      0 & 0 & 0\\
-      0 & 0 & 0
-    \end{pmatrix}
-    \begin{pmatrix}
-      \dot{\alpha}\\
-      \dot{\beta}\\
-      \dot{\gamma}
-    \end{pmatrix}
-  \end{equation}
-}
-観測（線形にするために観測した加速度を元に求めた姿勢を観測したことにする）
-\begin{align}
-  \alpha &= \arctan \frac{\sin \alpha}{\cos \alpha} = \arctan \frac{acc_y}{acc_z}\\
-  \beta &= \arctan \frac{\sin \beta}{\cos \beta} = \arctan \frac{-acc_x}{\sqrt{acc_y^2 + acc^2_z}}
-\end{align}
+\stephead{三軸に広げるとき}
+ピッチにも同じ手順を使える．ただし傾きが大きいときは式\eqref{eq:rpy-gyro}で各軸が結び付く．
+また，ヨーには加速度計からの観測値がないため，同じ更新則をそのまま使えない．
 
-\subsubsection{中身}
-\begin{align}
-  \begin{pmatrix}
-    \alpha_{k+1}^{-}\\
-    b_{{\omega_x}_{k+1}}^{-}
-  \end{pmatrix} =
-  \begin{pmatrix}
-    1 & -\Delta t\\
-    0 & 1
-  \end{pmatrix}
-  \begin{pmatrix}
-    \alpha_{k}^{+}\\
-    b_{{\omega_x}_{k}}^{+}
-  \end{pmatrix} +
-  \begin{pmatrix}
-    \Delta t\\
-    0
-  \end{pmatrix}
-  \dot{\alpha}_{k+1}
-\end{align}
-\begin{align}
-  \boldsymbol{P}_{k+1}^{-}
-  &=
-  \begin{pmatrix}
-    1 & -\Delta t\\
-    0 & 1
-  \end{pmatrix}
-  \boldsymbol{P}_{k+1}^{+}
-  \begin{pmatrix}
-    1 & -\Delta t\\
-    0 & 1
-  \end{pmatrix}^{T} +
-  \boldsymbol{Q}_{k+1}\\
-  &=
-  \begin{pmatrix}
-    1 & -\Delta t\\
-    0 & 1
-  \end{pmatrix}
-  \begin{pmatrix}
-    \clubsuit & \heartsuit\\
-    \diamondsuit & \spadesuit
-  \end{pmatrix}
-  \begin{pmatrix}
-    1 & -\Delta t\\
-    0 & 1
-  \end{pmatrix}^{T} +
-  \boldsymbol{Q}_{k+1}\\
-  &=
-  \begin{pmatrix}
-    \clubsuit - \Delta t \diamondsuit & \heartsuit - \Delta t \spadesuit\\
-    \diamondsuit & \spadesuit
-  \end{pmatrix}
-  \begin{pmatrix}
-    1 & 0\\
-    -\Delta t & 1
-  \end{pmatrix} +
-  \boldsymbol{Q}_{k+1}\\
-  &=
-  \begin{pmatrix}
-    \clubsuit - (\diamondsuit + \heartsuit) \Delta t + \spadesuit \Delta^2 t & \heartsuit - \spadesuit \Delta t\\
-    \diamondsuit - \spadesuit \Delta t & \spadesuit
-  \end{pmatrix} +
-  \boldsymbol{Q}_{k+1}\\
-  &=
-  {\footnotesize
-    \begin{pmatrix}
-      \clubsuit - (\diamondsuit + \heartsuit) \Delta t + \spadesuit \Delta^2 t + Q^{upper}_{k+1} & \heartsuit - \spadesuit \Delta t\\
-      \diamondsuit - \spadesuit \Delta t & \spadesuit + Q^{lower}_{k+1}
-    \end{pmatrix}
-  }
-\end{align}
-加速度から求めた姿勢を観測したことになっているので，
-\begin{equation}
-  h(\begin{pmatrix}
-    \alpha_{k+1}^{-}\\
-    b_{{\omega_x}_{k+1}}^{-}
-  \end{pmatrix}) =
-  \begin{pmatrix}
-    1 & 0
-  \end{pmatrix}
-  \begin{pmatrix}
-    \alpha_{k+1}^{-}\\
-    b_{{\omega_x}_{k+1}}^{-}
-  \end{pmatrix} =
-  \alpha_{k+1}^{-}
-\end{equation}
+\topic{最初の二回から定常状態まで}\label{sec:example}
+旧稿に記録した hrpsys の設定例を使う．初期値は $\hat x_0^+=0,\ P_0^+=0$，
+$q_\alpha=0.001d,\ q_b=0.003d,\ R=1000$ とする．時間は秒，角度は rad で扱う．
+ここでの $q_\alpha$ は角度に入る雑音をまとめた値である．
 
-よって，
-\begin{align}
-  y_{k+1} &= z_{k+1} - \alpha_{k+1}^{-}\\
-  S_{k+1} &=
-  \begin{pmatrix}
-    1 & 0
-  \end{pmatrix}
-  \boldsymbol{P}_{k+1}^{-}
-  \begin{pmatrix}
-    1 & 0
-  \end{pmatrix}^{T} + R_{k+1}\\
-  &=
-  \clubsuit - (\diamondsuit + \heartsuit) \Delta t + \spadesuit \Delta^2 t + Q^{upper}_{k+1} + R_{k+1}\\
-  \boldsymbol{K}_{k+1} &=
-  \boldsymbol{P}_{k+1}^{-}
-  \begin{pmatrix}
-    1 & 0
-  \end{pmatrix}^{T}
-  S_{k+1}^{-1}\\
-  &=
-  \begin{pmatrix}
-    \clubsuit - (\diamondsuit + \heartsuit) \Delta t + \spadesuit \Delta^2 t + Q^{upper}_{k+1}\\
-    \diamondsuit - \spadesuit \Delta t
-  \end{pmatrix}
-  S_{k+1}^{-1}\\
-  &=
-  \begin{pmatrix}
-    \frac{1}{1 + \frac{R_{k+1}}{\clubsuit - (\diamondsuit + \heartsuit) \Delta t + \spadesuit \Delta^2 t + Q^{upper}_{k+1}}}\\
-    \frac{\diamondsuit - \spadesuit \Delta t}{\clubsuit - (\diamondsuit + \heartsuit) \Delta t + \spadesuit \Delta^2 t + Q^{upper}_{k+1} + R_{k+1}}
-  \end{pmatrix}
-\end{align}
-となるので
-\begin{align}
-  \begin{pmatrix}
-    \alpha_{k+1}^{+}\\
-    b_{{\omega_x}_{k+1}}^{+}
-  \end{pmatrix} &=
-  \begin{pmatrix}
-    \alpha_{k+1}^{-}\\
-    b_{{\omega_x}_{k+1}}^{-}
-  \end{pmatrix} +
-  \boldsymbol{K}_{k+1} y_{k+1}\\
-  &=
-  \begin{pmatrix}
-    \frac{{\color{red} \clubsuit - (\diamondsuit + \heartsuit) \Delta t + \spadesuit \Delta^2 t + Q^{upper}_{k+1}} z_{k+1} + {\color{blue} R_{k+1}} \alpha_{k+1}^{-}}{{\color{red} \clubsuit - (\diamondsuit + \heartsuit) \Delta t + \spadesuit \Delta^2 t + Q^{upper}_{k+1}} + {\color{blue} R_{k+1}}}\\
-    b_{{\omega_x}_{k+1}}^{+}
-  \end{pmatrix}\\
-  \boldsymbol{P}_{k+1}^{+} &= \left(\boldsymbol{E} - \boldsymbol{K}_{k+1}
-  \begin{pmatrix}
-    1 & 0
-  \end{pmatrix}
-  \right) \boldsymbol{P}_{k+1}^{-}\\
-  &=
-  \left(\boldsymbol{E} -
-  {\tiny
-    \begin{pmatrix}
-      \frac{1}{1 + \frac{R_{k+1}}{\clubsuit - (\diamondsuit + \heartsuit) \Delta t + \spadesuit \Delta^2 t + Q^{upper}_{k+1}}} & 0\\
-      \frac{\diamondsuit - \spadesuit \Delta t}{\clubsuit - (\diamondsuit + \heartsuit) \Delta t + \spadesuit \Delta^2 t + Q^{upper}_{k+1} + R_{k+1}} & 0
-    \end{pmatrix}
-  }
-  \right) \boldsymbol{P}_{k+1}^{-}\\
-  &=
-  \begin{pmatrix}
-    \frac{1}{1 + \frac{\clubsuit - (\diamondsuit + \heartsuit) \Delta t + \spadesuit \Delta^2 t + Q^{upper}_{k+1}}{R_{k+1}}} & 0\\
-    -\frac{\diamondsuit - \spadesuit \Delta t}{\clubsuit - (\diamondsuit + \heartsuit) \Delta t + \spadesuit \Delta^2 t + Q^{upper}_{k+1} + R_{k+1}} & 1
-  \end{pmatrix}
-  \boldsymbol{P}_{k+1}^{-}
-\end{align}
-となる．
+\stephead{1 回目は角度だけが変わる}
+$P_1^-=Q$ だから $h=0$ である．$S_1=q_\alpha+R$ とおくと，
+\[
+ K_1=\frac{1}{S_1}\binom{q_\alpha}{0},\quad
+ \hat x_1^+=\binom{d u_1+(q_\alpha/S_1)(z_1-d u_1)}{0},\quad
+ P_1^+=\begin{pmatrix}q_\alpha R/S_1&0\\0&q_b\end{pmatrix}.
+\]
+右下は更新前と同じ $q_b$ のまま残る．次の相互共分散はこの値から生まれる．
 
-ここで，2016/02/22のhrpsysの実装では
-\begin{align}
-  \begin{pmatrix}
-    \alpha_{0}^{+}\\
-    b_{{\omega_x}_{0}}^{+}
-  \end{pmatrix} &=
-  \begin{pmatrix}
-    0\\
-    0
-  \end{pmatrix}\\
-  \boldsymbol{P}_{0}^{+} &= \boldsymbol{O}\\
-  \boldsymbol{Q} &=
-  \begin{pmatrix}
-    0.001 * \Delta t & 0\\
-    0 & 0.003 * \Delta t
-  \end{pmatrix}\\
-  R &= 1000
-\end{align}
-なので，1ステップ進めると
-\begin{align}
-  \begin{pmatrix}
-    \alpha_{1}^{-}\\
-    b_{{\omega_x}_{1}}^{-}
-  \end{pmatrix} &=
-  \begin{pmatrix}
-    {\omega_x}_{1} \Delta t\\
-    0
-  \end{pmatrix}\\
-  \boldsymbol{P}_{1}^{-} &=
-  \begin{pmatrix}
-    0.001 * \Delta t & 0\\
-    0 & 0.003 * \Delta t
-  \end{pmatrix}\\
-  S_{1} &= 0.001 * \Delta t + 1000\\
-  \boldsymbol{K}_{1} &=
-  \begin{pmatrix}
-    \frac{0.001 * \Delta t}{0.001 * \Delta t + 1000}\\
-    0
-  \end{pmatrix}\\
-  \begin{pmatrix}
-    \alpha_{1}^{+}\\
-    b_{{\omega_x}_{1}}^{+}
-  \end{pmatrix} &=
-  \begin{pmatrix}
-    {\omega_x}_{1} \Delta t\\
-    0
-  \end{pmatrix} +
-  \begin{pmatrix}
-    \frac{0.001 * \Delta t}{0.001 * \Delta t + 1000}\\
-    0
-  \end{pmatrix}
-  \left(z_{1} - {\omega_x}_{1} \Delta t\right)\\
-  &=
-  \begin{pmatrix}
-    \frac{0.001 * \Delta t * z_{1} + 1000 * {\omega_x}_{1} \Delta t}{0.001 * \Delta t + 1000}\\
-    0
-  \end{pmatrix}\\
-  \boldsymbol{P}_{1}^{+} &=
-  \begin{pmatrix}
-    \frac{1000}{0.001 * \Delta t + 1000} & 0\\
-    0 & 1
-  \end{pmatrix}
-  \begin{pmatrix}
-    0.001 * \Delta t & 0\\
-    0 & 0.003 * \Delta t
-  \end{pmatrix}\\
-  &=
-  \begin{pmatrix}
-    \frac{\Delta t}{0.001 * \Delta t + 1000} & 0\\
-    0 & 1
-  \end{pmatrix}\\
-  &\simeq
-  \begin{pmatrix}
-    0.001 * \Delta t & 0\\
-    0 & 1
-  \end{pmatrix}
-\end{align}
-で，もう1ステップ進めると
-\begin{align}
-  \begin{pmatrix}
-    \alpha_{2}^{-}\\
-    b_{{\omega_x}_{2}}^{-}
-  \end{pmatrix} &=
-  \begin{pmatrix}
-    \frac{0.001 * \Delta t * z_{1} + 1000 * {\omega_x}_{1} \Delta t}{0.001 * \Delta t + 1000} + {\omega_x}_2 \Delta t\\
-    0
-  \end{pmatrix}\\
-  \boldsymbol{P}_{2}^{-} &=
-  {\footnotesize
-    \begin{pmatrix}
-      \frac{\Delta t}{0.001 * \Delta t + 1000} + \Delta^2 t + 0.001 * \Delta t & - \Delta t\\
-      - \Delta t & 1 + 0.003 * \Delta t
-    \end{pmatrix}}\\
-  &\simeq
-  \begin{pmatrix}
-    \frac{\left(2 + 1000 \Delta t\right) e^{3} \Delta t}{\Delta t + 1e^{6}} & - \Delta t\\
-    - \Delta t & 1 + 0.003 * \Delta t
-  \end{pmatrix}\\
-  S_{2} &\simeq \frac{\left(2 + 1000 \Delta t\right)\Delta t}{0.001 * \Delta t + 1000} + 1000\\
-  &= \frac{\left(3 + 1000 \Delta t\right)\Delta t + 1e^{6}}{0.001 * \Delta t + 1000}\\
-  \boldsymbol{K}_{2}
-  &\simeq
-  \begin{pmatrix}
-    \frac{\left(2 + 1000 \Delta t\right)\Delta t}{\left(3 + 1000 \Delta t\right)\Delta t + 1e^{6}}\\
-    \frac{-0.001 * \Delta^2 t - 1000 \Delta t}{\left(3 + 1000 \Delta t\right)\Delta t + 1e^{6}}
-  \end{pmatrix}\\
-  &\simeq
-  \begin{pmatrix}
-    \frac{\left(2 + 1000 \Delta t\right)\Delta t}{\left(3 + 1000 \Delta t\right)\Delta t + 1e^{6}}\\
-    \frac{- 1000 \Delta t}{\left(3 + 1000 \Delta t\right)\Delta t + 1e^{6}}
-  \end{pmatrix}\\
-  \begin{pmatrix}
-    \alpha_{2}^{+}\\
-    b_{{\omega_x}_{2}}^{+}
-  \end{pmatrix} &=
-  \begin{pmatrix}
-    \alpha_{2}^{-}\\
-    b_{{\omega_x}_{2}}^{-}
-  \end{pmatrix} + \boldsymbol{K}_{2} \left(z_2 - \alpha_{2}^{-}\right)\\
-  &=
-  \begin{pmatrix}
-    \frac{\left(2 + 1000 \Delta t\right)\Delta t z_2 + \left(\Delta t + 1e^6\right) \alpha_2}{\left(3 + 1000 \Delta t\right)\Delta t + 1e^{6}}\\
-    0
-  \end{pmatrix}\\
-  \boldsymbol{P}_{2}^{+} &=
-  {\tiny
-    \setlength\arraycolsep{3pt}
-    \begin{pmatrix}
-      \frac{\Delta t + 1e^6}{\left(3 + 1000 \Delta t\right)\Delta t + 1e^{6}} & 0\\
-      \frac{1000 \Delta t}{\left(3 + 1000 \Delta t\right)\Delta t + 1e^{6}} & 1
-    \end{pmatrix}
-    \begin{pmatrix}
-      \frac{\left(2 + 1000 \Delta t\right) e^{3} \Delta t}{\Delta t + 1e^{6}} & - \Delta t\\
-      - \Delta t & 1 + 0.003 * \Delta t
-    \end{pmatrix}}\\
-  &=
-  \begin{pmatrix}
-    \frac{\left(2 + 1000 \Delta t\right) e^{3} \Delta t}{\left(3 + 1000 \Delta t\right)\Delta t + 1e^{6}} & \frac{-\left(\Delta t + 1e^6\right) \Delta t}{\left(3 + 1000 \Delta t\right)\Delta t + 1e^{6}}\\
-    ? & ?
-  \end{pmatrix}\\
-  &\simeq
-  \begin{pmatrix}
-    0.002 * \Delta t & ?\\
-    ? & ?
-  \end{pmatrix}
-\end{align}
-となって，最終的には
-\begin{align}
-  \boldsymbol{P}^{+} &=
-  \begin{pmatrix}
-    0.558269 & -0.077438\\
-    -0.077438 & 0.0216277
-  \end{pmatrix}\\
-  \boldsymbol{K} &=
-  \begin{pmatrix}
-    0.000558269\\
-    -7.7438e-05
-  \end{pmatrix}\\
-  S &= 1000.56
-\end{align}
-に収束していた．なんでだろう．
+\stephead{2 回目からバイアスも動く}
+$p_1=q_\alpha R/S_1$ とおき，式\eqref{eq:one}に戻す．
+\[
+ P_2^-=\begin{pmatrix}
+ p_1+d^2q_b+q_\alpha&-d q_b\\
+ -d q_b&2q_b
+ \end{pmatrix},\qquad S_2=p_1+d^2q_b+q_\alpha+R .
+\]
+$\hat\alpha_2^-=\hat\alpha_1^++du_2$ なので，$\hat b_2^+=-d q_b(z_2-\hat\alpha_2^-)/S_2$．
+残差がゼロでない限り，この時点で補正が始まる．更新後の分散は
+$P_{2,bb}^+=2q_b-d^2q_b^2/S_2$ となる．
 
-ただ，とりあえずジャイロの積算のみに頼っていることが分かったので，
-ゼロ点がずれていると一生ずれるのと早く動くとずれるということがわかった．
-
-\autoref{eq:rpy-gyro}を使って入力しているジャイロを変換することで，
-ゼロ点周りでの近似誤差を減らすことが可能．
-
-\subsection{非線形カルマンフィルタ}
+\stephead{ゲインはなぜ一定になるのか}
+$P$ の漸化式には実際の観測値が入らない．この例では
+$\left(\begin{smallmatrix}H\\HF\end{smallmatrix}\right)$ の行列式が $-d\ne0$ で，
+角度の時間変化からバイアスを識別できる．さらに $Q$ は正定値，$R>0$ なので，
+共分散は離散リカッチ方程式の安定化解に対応する定常値に近づく．
+旧稿の数値は $d=0.002$ とすると再現できる．
+\begin{center}
+\begin{tikzpicture}[x=.38cm,y=4cm,>=Stealth,font=\small]
+ \foreach \v in {0,0.2,0.4,0.6}{
+   \draw[slate!20] (0,\v) node[left,text=slate] {\v} -- (35,\v);
+ }
+ \foreach \t in {0,5,...,35} \node[below,text=slate] at (\t,0) {\t};
+ \draw[slate] (0,.6)--(0,0)--(35,0);
+ \draw[dashed,rust] (0,.558269)--(35,.558269);
+ \draw[line width=1.4pt,sea] plot coordinates {
+   (0,0)(1,.001996)(2,.009963)(3,.029648)(4,.065803)(5,.120593)
+   (6,.191690)(7,.271636)(8,.349981)(9,.417417)(10,.468987)
+   (11,.504440)(12,.526512)(13,.538927)(14,.545120)(15,.547731)
+   (16,.548563)(18,.548835)(20,.549780)(22,.551671)(24,.553817)
+   (26,.555636)(28,.556901)(30,.557648)(32,.558026)(35,.558221)};
+ \node[anchor=west,sea] at (15,.31) {角度の事後分散 $P^+_{\alpha\alpha}$ [rad$^2$]};
+ \node[anchor=east,slate] at (35,.12) {時間 [s]};
+\end{tikzpicture}
+\end{center}
+\[
+ P_\infty^+\simeq\begin{pmatrix}0.558269&-0.077438\\-0.077438&0.021628\end{pmatrix},
+ \qquad K_\infty\simeq\binom{5.58269\times10^{-4}}{-7.74380\times10^{-5}} .
+\]
+図の破線は定常値 $0.558269\,\mathrm{rad}^2$ を示す．小さなゲインでも補正は毎秒 500 回積み重なる．この例でも加速度計は推定に寄与する．

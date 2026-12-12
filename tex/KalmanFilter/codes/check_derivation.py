@@ -1,0 +1,103 @@
+"""Reproduce the examples in kf.pdf and check the EKF derivatives with NumPy."""
+
+import numpy as np
+from numpy.testing import assert_allclose
+
+
+def check_roll():
+    """Use matrix updates independently of the component equations on pp. 5–6."""
+    dt = 0.002
+    F = np.array([[1, -dt], [0, 1]])
+    Q = np.diag([0.001, 0.003]) * dt
+    R = 1000.0
+    P = np.zeros((2, 2))
+    for step in range(1, 50001):
+        prior = F @ P @ F.T + Q
+        S = prior[0, 0] + R
+        K = prior[:, 0] / S
+        P = prior - S * np.outer(K, K)
+        if step == 1:
+            assert_allclose(P, np.diag([Q[0, 0] * R / S, Q[1, 1]]))
+        if step == 2:
+            assert_allclose(prior[0, 1], -dt * Q[1, 1])
+            assert_allclose(P[1, 1], 2 * Q[1, 1] - prior[0, 1]**2 / S)
+        if step % 500 == 0 and step <= 17500:
+            print(f"({step // 500},{P[0, 0]:.6f})", end=" ")
+    print()
+    assert_allclose(P, [[0.558269, -0.077438], [-0.077438, 0.021628]], atol=5e-7)
+    assert_allclose(K, [5.58269e-4, -7.74380e-5], rtol=1e-6)
+
+
+def check_bias():
+    """Compare the four prediction-only runs on p. 11 with the geometric sum."""
+    dt = 0.005
+    for rho in (1, 1 - dt / 3):
+        for qb in (0, 0.003 * dt):
+            m, p = 1.0, 0.0
+            for _ in range(600):
+                m, p = rho * m, rho**2 * p + qb
+            assert_allclose(m, rho**600)
+            assert_allclose(p, qb * sum(rho**(2*i) for i in range(600)))
+            print(f"rho={rho:.7f} qb={qb:.6f} mean ratio={m:.4f} variance={p:.6f}")
+
+
+def jacobian(f, x, eps=1e-6):
+    return np.column_stack([(f(x + dx) - f(x - dx)) / (2 * eps)
+                            for dx in eps * np.eye(len(x))])
+
+
+def skew(r):
+    x, y, z = r
+    return np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+
+
+def check_ekf():
+    """Differentiate Hamilton products directly, including the normalization."""
+    dt, rho = 0.005, 1 - 0.005 / 3
+    q = np.array([4., 1., -2., 3.]) / np.sqrt(30)
+    state = np.r_[q, [0.02, 0.01, -0.03]]
+    u = np.array([0.3, -0.2, 0.6])
+    s, r = q[0], q[1:]
+    w = u - state[4:]
+    D = dt / 2 * np.vstack((-r, s * np.eye(3) + skew(r)))
+    omega = np.block([[np.zeros((1, 1)), -w[None, :]], [w[:, None], -skew(w)]])
+    F = np.block([[np.eye(4) + dt / 2 * omega, -D],
+                  [np.zeros((3, 4)), rho * np.eye(3)]])
+
+    def predict(x, gyro):
+        v = gyro - x[4:]
+        dq = np.r_[-x[1:4] @ v, x[0] * v + np.cross(x[1:4], v)]
+        return np.r_[x[:4] + dt / 2 * dq, rho * x[4:]]
+
+    def normalize(x):
+        return np.r_[x[:4] / np.linalg.norm(x[:4]), x[4:]]
+
+    raw = predict(state, u)
+    unit = normalize(raw)[:4]
+    L = np.eye(7)
+    L[:4, :4] = (np.eye(4) - np.outer(unit, unit)) / np.linalg.norm(raw[:4])
+    assert_allclose(jacobian(lambda x: normalize(predict(x, u)), state), L @ F, atol=1e-9)
+    V = np.vstack((D, np.zeros((3, 3))))
+    assert_allclose(jacobian(lambda g: predict(state, g), u), V, atol=1e-9)
+
+    def gravity(x):
+        a, b = x[0], x[1:]
+        rot = (a*a - b @ b) * np.eye(3) + 2 * np.outer(b, b) + 2 * a * skew(b)
+        return 9.80665 * rot[2]
+
+    a, b, c, d = unit
+    Hq = 2 * 9.80665 * np.array([[-c, d, -a, b], [b, a, d, c], [a, -b, -c, d]])
+    assert_allclose(jacobian(gravity, unit), Hq, atol=1e-8)
+    # Discrete noise injection before normalizing the quaternion (old Eq. 229).
+    W = np.column_stack((-V, np.eye(7)))
+    gyro = np.diag([0.001, 0.002, 0.004])
+    system = dt * np.diag([0.001] * 4 + [0.003] * 3)
+    joint = np.diag(np.r_[gyro.diagonal(), system.diagonal()])
+    assert_allclose(W @ joint @ W.T, V @ gyro @ V.T + system, atol=1e-18)
+
+
+if __name__ == "__main__":
+    check_roll()
+    check_bias()
+    check_ekf()
+    print("All checks passed.")

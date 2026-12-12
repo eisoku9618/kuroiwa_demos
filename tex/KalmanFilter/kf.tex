@@ -1,26 +1,54 @@
-\documentclass[a4paper,xelatex,10pt,ja=standard,twocolumn]{bxjsarticle}
-
-\input{../preamble.tex}
-\hypersetup{pdftitle={KalmanFilter},
-        pdfsubject={memo},
-        pdfkeywords={kf, ekf}}
-\usepackage{setspace}
-\usepackage{multirow}
-\title{姿勢推定のためのKalmanFilter}
+\RequirePackage{fix-cm}
+\documentclass[a4paper,xelatex,11pt,ja=standard,nomag]{bxjsarticle}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage{fancyhdr}
+\usepackage[unicode,hidelinks,bookmarksnumbered]{hyperref}
+\hypersetup{pdftitle={姿勢推定のためのカルマンフィルタ},
+  pdfauthor={Eisoku Kuroiwa},pdfsubject={IMU，線形カルマンフィルタ，クォータニオンによる拡張カルマンフィルタ}}
+\setpagelayout*{left=23mm,right=23mm,top=25mm,bottom=24mm,headheight=17pt,headsep=8mm,footskip=12mm}
+\definecolor{ink}{HTML}{172F49}
+\definecolor{sea}{HTML}{006D70}
+\definecolor{mist}{HTML}{EAF5F4}
+\definecolor{rust}{HTML}{AB4B22}
+\definecolor{slate}{HTML}{496178}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\sffamily\bfseries\color{sea}IMU\quad\textbar\quad ATTITUDE ESTIMATION}
+\fancyhead[R]{\small\sffamily\color{slate}姿勢推定のためのカルマンフィルタ}
+\fancyfoot[L]{\small\sffamily\color{slate}Eisoku Kuroiwa}
+\fancyfoot[R]{\sffamily\bfseries\color{sea}\thepage\quad\textcolor{slate}{/ \pageref*{lastpage}}}
+\renewcommand{\headrule}{\color{sea!40}\hrule height .5pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{.4em}
+\raggedbottom
+\newcommand{\topic}[1]{%
+  \clearpage\refstepcounter{section}%
+  \pdfbookmark[1]{\thesection\space #1}{topic.\thesection}%
+  {\sffamily\bfseries\LARGE\color{ink}\textcolor{sea}{\ifnum\value{section}<10 0\fi\thesection}\enspace #1\par}\medskip}
+\newcommand{\stephead}[1]{\par\addvspace{.85em}{\large\sffamily\bfseries\color{sea}#1\par}\nopagebreak}
+\newcommand{\note}[2]{\par\medskip
+  \begingroup\setlength{\fboxsep}{10pt}%
+  \colorbox{mist}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{%
+    \textcolor{sea}{\sffamily\bfseries #1}\enspace #2}}\par\endgroup}
+\newcommand{\T}{^{\mathsf T}}
+\newcommand{\dd}{\Delta t}
+\newcommand{\rot}{\mathcal R}
+\newcommand{\om}{\bm{\omega}}
+\newcommand{\ez}{\bm e_z}
+\DeclareMathOperator{\atan}{atan2}
+\DeclareMathOperator{\diag}{diag}
+\DeclareMathOperator{\cov}{Cov}
+\newcommand{\guide}[2]{\hyperref[#1]{#2\dotfill\enspace\pageref*{#1}}\par}
 
 \begin{document}
-\maketitle
-
-目次
-
-\begin{itemize}
-  \item \fullref{sec:knowledge_about_rotation}
-  \item \fullref{sec:rpy_kalman_filter}
-  \item \fullref{sec:quaternion_kalman_filter}
-\end{itemize}
-
+\color{ink}
+\setlength{\abovedisplayskip}{8pt plus 2pt minus 2pt}
+\setlength{\belowdisplayskip}{8pt plus 2pt minus 2pt}
+\input{section/kalman_filter.tex}
 \input{section/knowledge_about_rotation.tex}
 \input{section/rpy_kalman_filter.tex}
 \input{section/quaternion_kalman_filter.tex}
-
+\label{lastpage}
 \end{document}
