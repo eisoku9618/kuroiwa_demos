@@ -1,11 +1,27 @@
 \partmark{三次元の回転とセンサ}
 \topic{回転行列を微分すると角速度が現れる}\label{sec:knowledge_about_rotation}
-世界座標系を $W$，IMU に固定した機体座標系を $A$ とする．どちらも右手系で，
-$W$ の上向きを $\ez=(0,0,1)\T$ とする．回転行列 $\rot$ は機体から世界へ
-ベクトルの成分を変換する．観測雑音の共分散 $R$ と区別するため，書体を変える．
-\[
-  p^W=\rot p^A,\qquad p^A=\rot\T p^W,\qquad \rot\T\rot=I_3 .
-\]
+世界座標系 $W$ と IMU に固定した機体座標系 $A$ はともに右手系で，
+$W$ の上向きを $\ez=(0,0,1)\T$ とする．同じベクトル $p$ の機体での成分 $p^A$ を世界での成分 $p^W$ に変えるのが回転行列 $\rot$ である．
+
+{\centering
+\begin{tikzpicture}[>=Stealth,font=\small,axis/.style={->,line width=1.35pt}]
+  % Orthographic view of two right-handed frames, A pitched about the y axis.
+  \foreach \frame/\offset/\pitch in {A/0/27,W/8.4/0}{
+    \begin{scope}[shift={(\offset,0)},x={(-1.10cm,-.40cm)},y={(.92cm,-.48cm)},z={(0cm,1.29cm)}]
+      \draw[axis,red!83!black] (0,0,0)--({cos(\pitch)},0,{-sin(\pitch)}) node[left] {$x_{\frame}$};
+      \draw[axis,green!55!black] (0,0,0)--(0,1,0) node[right] {$y_{\frame}$};
+      \draw[axis,blue!80!black] (0,0,0)--({sin(\pitch)},0,{cos(\pitch)}) node[left] {$z_{\frame}$};
+      \draw[->,ink,thick] (0,0,0)--(-.5,.72,.72) node[right] {$p$};
+      \fill[ink] (0,0,0) circle (1.6pt);
+    \end{scope}
+  }
+  \draw[->,sea,thick] (2.45,.38)--(5.95,.38) node[midway,above] {$p^W=\rot p^A$};
+  \draw[<-,slate,thick] (2.45,-.14)--(5.95,-.14) node[midway,below] {$p^A=\rot\T p^W$};
+  \node[below] at (0,-1.14) {機体座標系 $A$};
+  \node[below] at (8.4,-1.14) {世界座標系 $W$};
+\end{tikzpicture}\par}
+各軸は互いに直交する単位ベクトルなので $\rot\T\rot=\rot\rot\T=I_3$．逆向きの変換には転置を使う．
+観測雑音の共分散 $R$ と回転行列 $\rot$ は書体で区別する．
 
 \stephead{角速度をどちらの座標で表すか}\label{subsec:gyro}
 $\rot\rot\T=I_3$ の両辺を微分し，積の微分と転置の規則を使う．
@@ -20,8 +36,7 @@ $\rot\rot\T=I_3$ の両辺を微分し，積の微分と転置の規則を使う
   0&-a_z&a_y\\ a_z&0&-a_x\\ -a_y&a_x&0
   \end{pmatrix},\qquad [a]_\times p=a\times p .
 \]
-このベクトルが角速度であることを確かめる．機体に固定したベクトルなら
-$\dot p^A=0$ だから，
+これが角速度か確かめよう．機体に固定したベクトルでは $\dot p^A=0$ だから，
 \[
  \dot p^W=\dot{\rot}p^A+\rot\dot p^A
  =\dot{\rot}\rot\T p^W=[\om^W]_\times p^W .
@@ -56,10 +71,10 @@ $\om^A=\rot\T\om^W$ と置く．回転が外積を保つことを任意の $p$ �
 \begin{center}
 \begin{minipage}{.35\linewidth}\centering
 \begin{tikzpicture}[>=Stealth,thick,scale=1.03]
-  \draw[->,slate] (-.2,0)--(2.5,0) node[right] {$x_W$};
-  \draw[->,slate] (0,-.2)--(0,2.35) node[above] {$z_W$};
-  \draw[->,sea] (0,0)--(1.7,-1.7) node[right] {$x_A$};
-  \draw[->,sea] (0,0)--(1.7,1.7) node[right] {$z_A$};
+  \draw[->,red!83!black,dashed] (-.2,0)--(2.5,0) node[right] {$x_W$};
+  \draw[->,blue!80!black,dashed] (0,-.2)--(0,2.35) node[above] {$z_W$};
+  \draw[->,red!83!black] (0,0)--(1.7,-1.7) node[right] {$x_A$};
+  \draw[->,blue!80!black] (0,0)--(1.7,1.7) node[right] {$z_A$};
   \draw[->,rust] (0,1.13) arc(90:45:1.13);
   \node[rust] at (.69,1.55) {$45^\circ$};
   \fill[ink] (0,0) circle(1.7pt);
