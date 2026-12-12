@@ -33,16 +33,30 @@ def check_roll():
 
 
 def check_bias():
-    """Compare the four prediction-only runs in the hrpsys example with the geometric sum."""
-    dt = 0.005
-    for rho in (1, 1 - dt / 3):
-        for qb in (0, 0.003 * dt):
+    """Distinguish bias diffusion from attenuation and initial uncertainty."""
+    dt = 0.01
+    for rho in (1, np.exp(-dt)):
+        for qb in (0, 1e-12):
             m, p = 1.0, 0.0
-            for _ in range(600):
+            for _ in range(100):
                 m, p = rho * m, rho**2 * p + qb
-            assert_allclose(m, rho**600)
-            assert_allclose(p, qb * sum(rho**(2*i) for i in range(600)))
-            print(f"rho={rho:.7f} qb={qb:.6f} mean ratio={m:.4f} variance={p:.6f}")
+            assert_allclose(m, rho**100)
+            assert_allclose(p, qb * sum(rho**(2*i) for i in range(100)))
+            print(f"rho={rho:.7f} qb={qb:g} mean ratio={m:.4f} variance={p:.4g}")
+
+    # For constant but unknown bias the initial uncertainty alone enables updates.
+    F = np.array([[1., -dt], [0., 1.]])
+    for initial, qb, first in [(0., 0., None), (0., 1e-12, 2), (1e-12, 0., 1)]:
+        P = np.diag([0., initial])
+        first_update = None
+        for step in range(1, 101):
+            prior = F @ P @ F.T + np.diag([1.371e-11, qb])
+            S = prior[0, 0] + 2.45e-7
+            K = prior[:, 0] / S
+            if K[1] != 0 and first_update is None:
+                first_update = step
+            P = prior - S * np.outer(K, K)
+        assert first_update == first, (initial, qb, first_update)
 
 
 def jacobian(f, x, eps=1e-6):
@@ -92,7 +106,7 @@ def check_ekf():
     a, b, c, d = unit
     Hq = 2 * 9.80665 * np.array([[-c, d, -a, b], [b, a, d, c], [a, -b, -c, d]])
     assert_allclose(jacobian(gravity, unit), Hq, atol=1e-8)
-    # Discrete noise injection before normalizing the quaternion (old Eq. 229).
+    # Discrete noise injection before normalizing the quaternion.
     W = np.column_stack((-V, np.eye(7)))
     gyro = np.diag([0.001, 0.002, 0.004])
     system = dt * np.diag([0.001] * 4 + [0.003] * 3)

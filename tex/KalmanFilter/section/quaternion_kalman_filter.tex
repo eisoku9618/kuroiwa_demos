@@ -140,13 +140,11 @@ $\Omega\T=-\Omega$ より
 $\frac{d}{dt}\|q\|^2=\dot q\T q+q\T\dot q=\tfrac12 q\T(\Omega\T+\Omega)q=0$．
 連続時間では長さが保たれるが，有限の時間刻みで近似するときは正規化が必要になる．
 
-\partmark{旧版の式 (229) とプロセス雑音}
-\topic{式 (229) のゼロは何を意味するか}\label{sec:noise}
-\href{https://github.com/fkanehiro/hrpsys-base/issues/1259}{\textcolor{sea}{hrpsys-base Issue \#1259}}
-では，実機を大きく前傾させたときの姿勢推定が議論された．
-\href{https://github.com/eisoku9618/kuroiwa_demos/releases/tag/v1.0.4}{旧版 v1.0.4}
-の式 (229) は，ジャイロの測定雑音が予測にどう伝わるかを計算していた．
-バイアスそのものが時間とともに変わる場合，何を加えればよいだろうか．
+\partmark{姿勢とバイアスのプロセス雑音}
+\topic{ジャイロの読みの揺れとバイアスの変動を区別する}\label{sec:noise}
+機体を静止させても，ジャイロの読みは毎回少しずつ違う．さらに，しばらくすると読みの平均も
+ずれることがある．一軸の例では，前者を測定雑音 $n_g$，後者をバイアスの変動 $\eta_b$ で表した．
+三軸でも，この二つを分けて考えよう．
 
 \stephead{まず，雑音が入る場所を決める}
 姿勢を表す 4 成分 $q$ と，ジャイロの各軸のバイアスをまとめた 3 成分 $b$ を推定する．
@@ -157,7 +155,8 @@ $n_g$ を角速度の測定雑音として，式\eqref{eq:omega}に $\om=u-b-n_g
  q(t_k+d)\simeq q(t_k)+d\dot q(t_k)
  =q+\tfrac d2G(q)(u-b-n_g).
 \]
-この近似で表しきれない姿勢のずれを $\eta_q$ と置く．
+この近似で表しきれない姿勢のずれを $\eta_q$ と置く．$n_g$ の影響はすでに式に入っているので，
+$\eta_q$ に重ねて含めない．
 バイアスには前の値が残る割合 $\rho$ と，一区間で加わる変動 $\eta_b$ を導入する．
 正規化前の状態をバーで表すと，
 \begin{equation}\label{eq:noisy}
@@ -168,7 +167,7 @@ $n_g$ を角速度の測定雑音として，式\eqref{eq:omega}に $\om=u-b-n_g
 \end{equation}
 $n_g,\eta_q,\eta_b$ は平均ゼロで互いに独立とし，共分散をそれぞれ $\Sigma_g,Q_q,Q_b$ とする．
 
-\stephead{ジャイロだけを揺らした場合}
+\stephead{測定雑音だけが加わるとき}
 まず $\eta_q=\eta_b=0$ として，$D=\tfrac d2 G(q)$ とおく．入力を $\delta u$ だけ変えると
 $\bar q_{k+1}$ は $D\delta u$ だけ変わり，$b_{k+1}$ は変わらない．
 この変化率を成分ごとに並べた行列（ヤコビアン）が $V$ である．
@@ -184,20 +183,20 @@ $\bar q_{k+1}$ は $D\delta u$ だけ変わり，$b_{k+1}$ は変わらない．
  &=\binom{D}{0}\Sigma_g\begin{pmatrix}D\T&0\end{pmatrix}
  =\binom{D\Sigma_g}{0}\begin{pmatrix}D\T&0\end{pmatrix}.
 \end{align*}
-よって旧版の式 (229) に対応する結果は，
-\begin{equation}\label{eq:old229}
+最後の積をとると，測定雑音だけが生む共分散は
+\begin{equation}\label{eq:gyro-noise}
   Q_{\mathrm{gyro}}=(-V)\Sigma_g(-V)\T=
   \begin{pmatrix}D\Sigma_g D\T&0\\0&0_{3\times3}\end{pmatrix}.
 \end{equation}
 ここで $\Sigma_g$ は $3\times3$，$V$ は $7\times3$ である．軸ごとに独立なら
 $\Sigma_g=\diag(\sigma_{g,x}^2,\sigma_{g,y}^2,\sigma_{g,z}^2)$ となる．
-旧版の式 (229) の第 3 対角成分は $z$ 軸の分散に修正した．
-右下がゼロなのは，測定値の誤差がその瞬間のバイアスを直接変えないためである．
-これは予測共分散 $P^-$ の右下までゼロという意味ではない．
+\note{なぜ右下がゼロになるか}{ジャイロの読みが一回だけ大きくても，そのためにセンサのゼロ点が変わるわけではない．
+式\eqref{eq:gyro-noise}の右下は，測定雑音 $n_g$ からバイアスに直接伝わる分だけを表す．
+すでにあるバイアスの推定誤差までゼロになるわけではない．}
 
-\topic{姿勢とバイアスの変動を加える}
-旧式では，バイアスの値が不確かでも，その値に新しい変動が加わることはなかった．
-ここでは式\eqref{eq:noisy}で保留していた $\eta_q$ と $\eta_b$ を戻す．
+\topic{バイアスが変動するとき，右下をゼロにできない理由}
+式\eqref{eq:gyro-noise}には，バイアス自体の変動がまだ入っていない．
+式\eqref{eq:noisy}に戻り，姿勢のずれ $\eta_q$ とバイアスの変動 $\eta_b$ も含めて共分散を求める．
 
 \stephead{三つの雑音がどの成分に効くか}
 $I_j$ を $j$ 次の単位行列とする．姿勢とバイアスへの入力を並べると，雑音の伝播を一つの式で書ける．
@@ -230,15 +229,21 @@ $I_j$ を $j$ 次の単位行列とする．姿勢とバイアスへの入力を
  \mathbb E[\eta_b\xi\T]&=\underbrace{\mathbb E[\xi\eta_b\T]\T}_0=0,\qquad
  \mathbb E[\eta_b\eta_b\T]=Q_b .
 \end{align*}
-この四つの結果を戻し，ジャイロだけに由来する部分を式\eqref{eq:old229}で置き換える．
+この四つの結果を戻し，ジャイロだけに由来する部分を式\eqref{eq:gyro-noise}で置き換える．
 \begin{equation}\label{eq:discreteQ}
  \boxed{\bar Q_k=V\Sigma_g V\T+
  \underbrace{\begin{pmatrix}Q_q&0\\0&Q_b\end{pmatrix}}_{Q_{\mathrm{sys}}}
  =\begin{pmatrix}D\Sigma_gD\T+Q_q&0\\0&Q_b\end{pmatrix}.}
 \end{equation}
-\note{旧式が成り立つ範囲}{$Q_q$ と $Q_b$ がともにゼロなら式\eqref{eq:old229}で十分である．
-バイアスの漂いを許すなら $Q_b$ が要る．同じジャイロ雑音を $Q_q$ にも含めると
-二重に数えることになる．}
+例えば一軸のバイアスが一区間に $+c$ または $-c$ だけ等確率で変わるとする（$c>0$）．
+この軸の変動を $\eta$ と書くと，平均と分散は
+\[
+ \mathbb E[\eta]=\tfrac12 c+\tfrac12(-c)=0,\qquad
+ \mathbb E[\eta^2]=\tfrac12 c^2+\tfrac12(-c)^2=c^2>0 .
+\]
+\note{右下に入れるのは変動の分散}{この軸に対応する $Q_b$ の対角成分は $c^2$ である．
+ここで $Q_b=0$ と置くと，毎回 $b_{k+1}=\rho b_k$ と確実に決まると仮定したことになる．
+ジャイロの測定雑音を大きく見積もっても，この変動は補えない．}
 
 \topic{バイアスの変動と減衰を分ける}\label{sec:drift}
 式\eqref{eq:noisy}の $\eta_b$ は予測の不確かさを増やす．一方，$\rho$ は予測の中心を動かす．
@@ -334,9 +339,8 @@ $\int_0^d (d-s)^j\,ds=d^{j+1}/(j+1)$ を各成分に適用すると，
 したがって，独立な駆動雑音からでも離散化した $Q_d$ に非対角項が生じる．
 一回の角速度測定の分散 $\sigma_g^2$ に掛ける $d^2$ と，白色雑音の強度 $s_g$ に
 掛ける $d$ は区別する．
-\note{hrpsys での修正}{\href{https://github.com/Naoki-Hiraoka/hrpsys-base/commit/c7446c7cacb404d60b663b94fe3d27459be900da}{\textcolor{sea}{提案コミット c7446c7}} は
-$Q_{\mathrm{sys}}=\diag(q_{\mathrm{quot}}d\,I_4,q_{\mathrm{rate}}d\,I_3)$ を加え，
-減衰時の $\rho$ に $1-d/\tau$ を使う．これは $d\ll\tau$ での一次近似である．}
+\note{変動が加わる時刻を確かめる}{式\eqref{eq:discreteQ}では区間の終わりに変動を加えるため，その影響が角度に現れるのは次の区間である．
+式\eqref{eq:exactQ}では同じ区間の角度にも影響する．どちらもバイアスが変動するなら，右下にその分散が残る．}
 
 \partmark{拡張カルマンフィルタと実装}
 \topic{非線形の予測式からヤコビアンを作る}\label{sec:ekf}
@@ -541,56 +545,49 @@ $P_{bb}^+=B-C\T H_q\T S^{-1}H_qC$．角度の例と同じく，相互共分散�
 \]
 方位を拘束するには地磁気や外部の姿勢観測などが必要になる．
 
-\partmark{hrpsys の事例}
-\topic{hrpsys の修正を読み解く}\label{sec:hrpsys}
-\href{https://github.com/fkanehiro/hrpsys-base/issues/1259#issuecomment-433880183}{\textcolor{sea}{Issue \#1259 での問い}}
-は，システム雑音の追加とバイアスの減衰がそれぞれどう効くか，というものだった．
-\href{https://github.com/fkanehiro/hrpsys-base/issues/1259#issuecomment-434654112}{\textcolor{sea}{Naoki-Hiraoka 氏の報告}}
-では，RPY 版と比較し，姿勢とバイアスに独立の雑音を加えたところ実機で改善が見られた．
+\partmark{バイアスの推定を確かめる}
+\topic{バイアスの変動をゼロと置くと何が起きるか}\label{sec:bias-check}
+初めにバイアスを正確に測れたとしても，その値がずっと正しいとは限らない．
+時間とともにバイアスが変わるのに，変動の分散をゼロにすると，観測からずれを直せるだろうか．
 
-\stephead{実装を式に対応させる}
-\href{https://github.com/fkanehiro/hrpsys-base/blob/72636264de17673501236bfa7a4a899c3427b573/rtc/KalmanFilter/EKFilter.h#L83}{\textcolor{sea}{旧実装}}
-の \textsf{Q} は $3\times3$ の $\Sigma_g$ で，状態に伝播した結果が式\eqref{eq:old229}である．
-\href{https://github.com/Naoki-Hiraoka/hrpsys-base/commit/c7446c7cacb404d60b663b94fe3d27459be900da}{\textcolor{sea}{修正案 c7446c7}}
-ではこれを \textsf{Qg} と呼び，別に $7\times7$ の \textsf{Q} を加えた．
-この新しい \textsf{Q} が式\eqref{eq:discreteQ}の $Q_{\mathrm{sys}}$ に当たる．
-
-\href{https://github.com/fkanehiro/hrpsys-base/issues/1259#issuecomment-435089065}{\textcolor{sea}{旧稿の著者コメント}}
-にある「バイアス項の微分」を，式\eqref{eq:drift}では確率的な入力として扱った．
-$\dot b$ を測って与える必要はなく，減衰率と駆動雑音の強度を指定すればよい．
-
-\stephead{観測を止めて二つの効果を切り分ける}
-一軸のバイアスだけを取り出し，初期平均 $m_0\ne0$，初期分散 $p_0=0$ とする．
-$d=0.005$ 秒で 3 秒間，すなわち $n=600$ 回予測する．
-$\rho$ と $q_b$ を一定に保つと，式\eqref{eq:noisy}を繰り返して
-\[
- \begin{aligned}
+\stephead{観測を止めて，一秒後の予測を比べる}
+一軸のバイアスの平均を $m_n$，分散を $p_n$ とする．初めは $m_0\ne0$，$p_0=0$ とし，
+一区間ごとに独立な平均ゼロの変動が加わるとする．その分散 $q_b$ は式\eqref{eq:discreteQ}の
+$Q_b$ のうち，この軸の対角成分である．式\eqref{eq:noisy}を繰り返すと，
+\begin{align*}
  m_n&=\rho m_{n-1}=\rho^2m_{n-2}=\cdots=\rho^n m_0,\\
  p_n&=\rho^2p_{n-1}+q_b=\rho^4p_{n-2}+(\rho^2+1)q_b
  =q_b\sum_{i=0}^{n-1}\rho^{2i}.
- \end{aligned}
-\]
+\end{align*}
 $\rho=1$ なら $p_n=nq_b$．$0<\rho<1$ なら等比数列の和より
 $p_n=q_b(1-\rho^{2n})/(1-\rho^2)$ である．
+
+MTi-1 の計算例と同じく $d=0.01$ 秒，変動を入れる場合は $q_b=10^{-12}\,(\mathrm{rad/s})^2$ とする．
+減衰の効果だけを比べるため，$q_b$ は変えずに式\eqref{eq:drift}の時定数を例として $\tau=1$ 秒とする．
 \begin{center}
 \renewcommand{\arraystretch}{1.4}
-\begin{tabular*}{.95\linewidth}{@{\extracolsep{\fill}}lcccc@{}}
+\begin{tabular*}{.97\linewidth}{@{\extracolsep{\fill}}lcccc@{}}
 \hline
-設定 & $\rho$ & $q_b$ & $m_{600}/m_0$ & $p_{600}$ [$(\mathrm{rad/s})^2$]\\ \hline
-一定バイアス & $1$ & $0$ & $1$ & $0$\\
-変動のみ & $1$ & $0.003d$ & $1$ & $0.009000$\\
-減衰のみ & $1-d/3$ & $0$ & $0.3676$ & $0$\\
-変動と減衰 & $1-d/3$ & $0.003d$ & $0.3676$ & $0.003895$\\ \hline
+設定 & $\rho$ & $q_b$ [$(\mathrm{rad/s})^2$] & $m_{100}/m_0$ & $p_{100}$ [$(\mathrm{rad/s})^2$]\\ \hline
+一定 & $1$ & $0$ & $1$ & $0$\\
+変動のみ & $1$ & $10^{-12}$ & $1$ & $10^{-10}$\\
+減衰のみ & $e^{-0.01}$ & $0$ & $0.3679$ & $0$\\
+変動と減衰 & $e^{-0.01}$ & $10^{-12}$ & $0.3679$ & $4.367\times10^{-11}$\\ \hline
 \end{tabular*}
 \end{center}
-変動だけを加えても平均は戻らない．減衰だけでは，ゼロから始めた分散は増えない．
-分散がゼロのままではバイアスに対するゲインもゼロで，観測による修正はできない．
+減衰で平均が動いても，$q_b=0$ ならゼロから始めた分散は増えない．
 
-\note{実装上の注意}{\href{https://github.com/Naoki-Hiraoka/hrpsys-base/blob/81bd1131fac58b9c833f4b739513c08162b8ce9a/rtc/KalmanFilter/EKFilter.h\#L67}{\textcolor{sea}{Issue の行リンク先 81bd113}}
-では，減衰がヤコビアンにだけ入っている．上の計算では c7446c7 のように
-予測値とヤコビアンの両方に同じ $\rho$ を使った．}
+\stephead{角度を観測してもバイアスが直らない理由}
+今度は $\rho=1$ とし，初めから毎回角度を観測する．式\eqref{eq:one}の記号に戻り，
+バイアスの分散を $s$，角度との相互共分散を $c$，ゲインのバイアス成分を $K_b$ とする．
+初期値 $s=c=0$ から予測すると，
+\[
+ h=c-ds=0,\qquad j=s+q_b=q_b,\qquad K_b=\frac{h}{a+R}=0 .
+\]
+式\eqref{eq:one-update}より，更新後も相互共分散は
+$hR/(a+R)=0$，バイアスの分散は $j-h^2/(a+R)=q_b$ となる．
+次の予測では $h=-d q_b$ だから，$q_b>0$ なら二回目に補正が始まる．
+$q_b=0$ のままでは，何度繰り返しても $K_b=0$ である．
 
-この表は予測モデルの比較である．実機での改善をどの変更に帰せるかは，この計算だけでは分からない．
-\href{https://github.com/fkanehiro/hrpsys-base/issues/1259#issuecomment-433790271}{\textcolor{sea}{Issue の比較表}}
-には，歩行時に使った加速度計の観測雑音の調整も記録されている．
-各変更の寄与を測るには，同じ IMU ログと基準姿勢を使い，一項ずつ変えて比較する必要がある．
+\note{初期の不確かさと途中の変動を分ける}{値は未知でも一定なら，初期分散を正にして $q_b=0$ と置ける．
+値が途中で揺らぐなら，初期分散とは別に，毎回の予測でその変動の分散を加える．}
