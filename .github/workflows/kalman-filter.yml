@@ -1,0 +1,66 @@
+name: Kalman filter documents
+
+on:
+  push:
+    paths:
+      - 'tex/KalmanFilter/**'
+      - 'tools/publishing/**'
+      - 'tex/example/**'
+      - 'tex/preamble.tex'
+      - '.github/workflows/publish-article.yml'
+      - 'tex/3rdparty/latexrun'
+      - '.github/workflows/kalman-filter.yml'
+  pull_request:
+    paths:
+      - 'tex/KalmanFilter/**'
+      - 'tools/publishing/**'
+      - 'tex/example/**'
+      - 'tex/preamble.tex'
+      - '.github/workflows/publish-article.yml'
+      - 'tex/3rdparty/latexrun'
+      - '.github/workflows/kalman-filter.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Check the derivation and numerical examples
+        run: |
+          python3 -m pip install numpy==2.2.6
+          python3 tex/KalmanFilter/codes/check_derivation.py
+
+  build:
+    uses: ./.github/workflows/publish-article.yml
+    with:
+      source: tex/KalmanFilter/kf.tex
+      artifact: kalman-filter
+      number_level: '3'
+      pages: true
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: [verify, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: kalman-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

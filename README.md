@@ -4,7 +4,10 @@
 
 ### 数式メモ
 TeX関連は https://github.com/eisoku9618/report を``subtree add``した
-- [KalmanFilter](https://github.com/eisoku9618/kuroiwa_demos/releases/latest) の kf.pdf
+- [姿勢推定のためのカルマンフィルタ（LaTeX 原稿）](tex/KalmanFilter/kf.tex)
+  - [GitHub Pages](https://eisoku9618.github.io/kuroiwa_demos/) では既定ブランチの原稿を HTML と PDF で公開する．
+  - [GitHub Actions](https://github.com/eisoku9618/kuroiwa_demos/actions/workflows/kalman-filter.yml) の成果物「kalman-filter」を展開すると，その版の index.html と kf.pdf が読める．[LaTeX 原稿の公開手順](tools/publishing/README.md)も参照．
+  - 組版は日本語対応の XeLaTeX で `make -C tex KalmanFilter/kf.tex`．数値例とヤコビアンの検算は `python3 tex/KalmanFilter/codes/check_derivation.py`（NumPy 使用）．
 
 ### PRMLメモ
 - [PRMLを読んで学んだこと](https://github.com/eisoku9618/kuroiwa_demos/blob/master/PRML/README.md)

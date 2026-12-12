@@ -1,480 +1,407 @@
-\section{Quternion表現のKalmanFilter} \label{sec:quaternion_kalman_filter}
+\partmark{第 3 部　クォータニオンによる拡張カルマンフィルタ}
+\topic{クォータニオンで姿勢を表す}\label{sec:quaternion_kalman_filter}
+大きく前傾すると，式\eqref{eq:rpy-gyro}の分母がゼロに近づく．
+ここからは単位クォータニオン $q=(q_0,\bm r)$ を使う．
+スカラー部を先頭に置き，$\bm r=(q_1,q_2,q_3)\T$ とする．
+単位軸 $\bm n$ 周りの角度 $\phi$ の回転は
+$q=(\cos(\phi/2),\bm n\sin(\phi/2))$ であり，$q$ と $-q$ は同じ姿勢を表す．
 
-\subsection{ジャイロのバイアスを含めたEKF}
-\subsubsection{関係式}
-角速度からクォータニオンを更新する式
-\begin{equation}
-  \dot{\tilde{\boldsymbol{q}}}_{t} =
-  \frac{1}{2}
-  \begin{pmatrix}
-    0        & -\omega_x & -\omega_y & -\omega_z\\
-    \omega_x &         0 &  \omega_z & -\omega_y\\
-    \omega_y & -\omega_z &         0 &  \omega_x\\
-    \omega_z &  \omega_y & -\omega_x &         0
-  \end{pmatrix}
-  \begin{pmatrix}
-    q_0\\
-    q_1\\
-    q_2\\
-    q_3
-  \end{pmatrix} =
-  \frac{1}{2}
-  \boldsymbol{\Omega}(\boldsymbol{\omega})
-  \tilde{\boldsymbol{q}}_{t}
+\stephead{姿勢を変えても予測と更新の順序は同じ}
+三つの角度を四つの成分に置き換え，バイアスの三成分は残す．
+ジャイロで姿勢を進め，その姿勢から重力の向きを予測し，加速度計の読みと比べる．
+予測には姿勢とバイアスの積，重力の向きには姿勢の成分同士の積が現れる．
+そこで両方の式を推定値の近くで一次近似して誤差を追う．
+
+\stephead{積の順序と座標変換}\label{subsec:quat}
+Hamilton 積と共役を次のように定める．
+\[
+ (s,\bm r)\otimes(t,\bm l)
+  =(st-\bm r\T\bm l,\ s\bm l+t\bm r+\bm r\times\bm l),
+ \qquad q^*=(q_0,-\bm r).
+\]
+ベクトル $p$ を $(0,p)$ に埋め込む．機体から世界への変換は
+$(0,p^W)=q\otimes(0,p^A)\otimes q^*$，逆変換では $q$ と $q^*$ を入れ替える．
+
+\stephead{二回の積から回転行列を取り出す}
+$p=p^A$ と略記する．最初の積のスカラー部を $s$，ベクトル部を $a$ と置くと，
+\[
+ q\otimes(0,p)=(-\bm r\T p,\ q_0p+\bm r\times p)=(s,a).
+\]
+次の積 $(s,a)\otimes(q_0,-\bm r)$ のスカラー部は，$\bm r\times p$ が $\bm r$ と
+直交するために消える．
+\[
+ sq_0+a\T\bm r=\underbrace{-q_0\bm r\T p+q_0p\T\bm r}_{0}
+             +\underbrace{(\bm r\times p)\T\bm r}_{0}=0 .
+\]
+ベクトル部には次の項が残る．
+\begin{align*}
+ p^W&=-s\bm r+q_0a-a\times\bm r\\
+ &=\bm r(\bm r\T p)+q_0^2p+q_0(\bm r\times p)
+    -q_0(p\times\bm r)-(\bm r\times p)\times\bm r\\
+ &=\bm r(\bm r\T p)+q_0^2p+2q_0(\bm r\times p)
+    +\bm r\times(\bm r\times p) .
+\end{align*}
+三重積の公式 $\bm r\times(\bm r\times p)=\bm r(\bm r\T p)-(\bm r\T\bm r)p$ を代入し，
+右から $p$ をくくる．
+\begin{align*}
+ p^W&=(q_0^2-\bm r\T\bm r)p+2\bm r(\bm r\T p)+2q_0(\bm r\times p)\\
+ &=\left[(q_0^2-\bm r\T\bm r)I_3+2\bm r\bm r\T+2q_0[\bm r]_\times\right]p .
+\end{align*}
+任意の $p$ で $p^W=\rot(q)p$ と一致するため，
+\begin{equation}\label{eq:quat-rot}
+ \rot(q)=(q_0^2-\bm r\T\bm r)I_3+2\bm r\bm r\T+2q_0[\bm r]_\times .
 \end{equation}
-クォータニオンから重力加速度を求める式
-\begin{equation}
-  \begin{pmatrix}
-    acc_x\\
-    acc_y\\
-    acc_z
-  \end{pmatrix} =
-  {}^{W}_{A}\boldsymbol{R}^{T} \boldsymbol{g}^{W}
-  =
-  \begin{pmatrix}
-    2\left(- q_0 q_2 + q_1 q_3\right)\\
-    2\left(q_0 q_1 + q_2 q_3\right)\\
-    q_0^2-q_1^2-q_2^2+q_3^2
-  \end{pmatrix}
-  g
+例えば $z$ 軸周りに $90^\circ$ 回す $q=(1,0,0,1)\T/\sqrt 2$ では
+$\rot(q)\bm e_x=\bm e_y$ となる．
+
+\topic{角速度をクォータニオンの時間微分に変換する}
+\stephead{機体座標の角速度から時間微分を求める}
+機体座標の角速度を $\om=\om^A$ と書く．時間幅 $d$ で回る角度は，一次までなら
+$\|\om\|d$ である．$\om\ne0$ のとき，微小回転を表すクォータニオンは
+\[
+ \delta q=\left(\cos\frac{\|\om\|d}{2},\,
+  \frac{\om}{\|\om\|}\sin\frac{\|\om\|d}{2}\right)
+ =(1,\bm 0)+\frac d2(0,\om)+O(d^2).
+\]
+この展開は $\om=0$ でも成り立つ．機体座標の回転なので右から掛ける．
+\begin{align*}
+ q(t+d)&=q(t)\otimes\delta q=q(t)+\tfrac d2 q(t)\otimes(0,\om)+O(d^2),\\
+ \dot q&=\lim_{d\to0}\frac{q(t+d)-q(t)}{d}=\tfrac12 q\otimes(0,\om).
+\end{align*}
+世界座標では $(0,\om^W)=q\otimes(0,\om)\otimes q^*$．両辺の右から $q$ を掛けると
+$q^*\otimes q=(1,\bm 0)$ より $(0,\om^W)\otimes q=q\otimes(0,\om)$ となる．
+
+\stephead{状態でくくる場合と角速度でくくる場合}
+Hamilton 積を展開し，$\bm r\times\om=-\om\times\bm r$ を使う．
+\[
+ 2\dot q=\binom{-\bm r\T\om}{q_0\om+\bm r\times\om}
+ =\binom{-\om\T\bm r}{\om q_0-[\om]_\times\bm r}
+ =\binom{-\bm r\T\om}{(q_0I_3+[\bm r]_\times)\om}.
+\]
+中央の式で $q$ に掛かる行列を $\Omega$，右端で $\om$ に掛かる行列を $G$ と呼ぶ．
+\begin{equation}\label{eq:omega}
+  2\dot q=\Omega(\om)q=G(q)\om,\quad
+  \Omega(\om)=\begin{pmatrix}0&-\om\T\\ \om&-[\om]_\times\end{pmatrix},
+  \quad G(q)=\begin{pmatrix}-\bm r\T\\ q_0 I_3+[\bm r]_\times\end{pmatrix}.
 \end{equation}
-状態量
-\begin{equation}
-  \boldsymbol{x} =
-  \begin{pmatrix}
-    q_0\\
-    q_1\\
-    q_2\\
-    q_3\\
-    b_{\omega_x}\\
-    b_{\omega_y}\\
-    b_{\omega_z}
-  \end{pmatrix} =
-  \begin{pmatrix}
-    \tilde{\boldsymbol{q}}\\
-    \boldsymbol{b}_{\omega}
-  \end{pmatrix}
+各成分を書き出すと，二つの行列の符号を見比べられる．
+\[
+ \Omega=\begin{pmatrix}
+ 0&-\omega_x&-\omega_y&-\omega_z\\
+ \omega_x&0&\omega_z&-\omega_y\\
+ \omega_y&-\omega_z&0&\omega_x\\
+ \omega_z&\omega_y&-\omega_x&0
+ \end{pmatrix},\qquad
+ G=\begin{pmatrix}
+ -q_1&-q_2&-q_3\\q_0&-q_3&q_2\\q_3&q_0&-q_1\\-q_2&q_1&q_0
+ \end{pmatrix}.
+\]
+$\Omega\T=-\Omega$ より
+$\frac{d}{dt}\|q\|^2=\dot q\T q+q\T\dot q=\tfrac12 q\T(\Omega\T+\Omega)q=0$．
+連続時間では長さが保たれるが，有限の時間刻みで近似するときは正規化が必要になる．
+
+\topic{ジャイロの読みの揺れとバイアスの変動を区別する}\label{sec:noise}
+機体を静止させても，ジャイロの読みは毎回少しずつ違う．さらに，しばらくすると読みの平均も
+ずれることがある．一軸の例では，前者を測定雑音 $n_g$，後者をバイアスの変動 $\eta_b$ で表した．
+三軸でも，この二つを分けて考えよう．
+
+\stephead{まず，雑音が入る場所を決める}
+姿勢を表す 4 成分 $q$ と，ジャイロの各軸のバイアスをまとめた 3 成分 $b$ を推定する．
+状態を $x=(q\T,b\T)\T$，ジャイロの測定値を $u=\om+b+n_g$ とする．
+以下，右辺の $q,b$ は時刻 $k$ の値，$u$ は次の一区間の入力である．
+$n_g$ を角速度の測定雑音として，式\eqref{eq:omega}に $\om=u-b-n_g$ を代入する．
+\[
+ q(t_k+d)\simeq q(t_k)+d\dot q(t_k)
+ =q+\tfrac d2G(q)(u-b-n_g).
+\]
+この近似で表しきれない姿勢のずれを $\eta_q$ と置く．$n_g$ の影響はすでに式に入っているので，
+$\eta_q$ に重ねて含めない．
+バイアスには前の値が残る割合 $\rho$ と，一区間で加わる変動 $\eta_b$ を導入する．
+正規化前の状態をバーで表すと，
+\begin{equation}\label{eq:noisy}
+ \begin{aligned}
+ \bar q_{k+1}&=q+\tfrac d2G(q)(u-b-n_g)+\eta_q,\\
+ b_{k+1}&=\rho b+\eta_b .
+ \end{aligned}
 \end{equation}
+$n_g,\eta_q,\eta_b$ は平均ゼロで互いに独立とし，共分散をそれぞれ $\Sigma_g,Q_q,Q_b$ とする．
 
-
-\subsubsection{中身}
-\begin{itemize}
-  \item $\boldsymbol{x}_{k}^{+}$
-  \item $\boldsymbol{P}_{k}^{+}$
-\end{itemize}
-がすでに求まっている状態で，
-\begin{itemize}
-  \item $\boldsymbol{\omega}_{k+1}$
-  \item $\boldsymbol{acc}_{k+1}$
-\end{itemize}
-を取得したところから始まる．
-
-謎だけど入力$\boldsymbol{u}$をジャイロだと考えて，
-Predicted state estimateは
-\newcommand*{\omegawithbias}[1]{
-  \frac{\omega_{{k+1}_#1} - b_{\omega_{{k}_#1}}^{+}}{2}\Delta t
-}
-\newcommand*{\tmpbibun}[1]{
-  \frac{\Delta t q_{#1}^{+}}{2}
-}
-\begin{align}
-  &\boldsymbol{x}_{k+1}^{-} =
-  \begin{pmatrix}
-    \tilde{\boldsymbol{q}}_{k+1}^{-}\\
-    \boldsymbol{b}_{{\omega}_{k+1}}^{-}
-  \end{pmatrix} = f(\boldsymbol{x}_{k}^{+}, \boldsymbol{u}_{k+1})\\
-  &=
-  \begin{pmatrix}
-    \frac{1}{2}
-    \boldsymbol{\Omega}(\boldsymbol{\omega}_{k+1} - \boldsymbol{b}_{{\omega}_{k}}^{+})
-    \tilde{\boldsymbol{q}}_{k}^{+}
-    \Delta t +
-    \tilde{\boldsymbol{q}}_{k}^{+}\\
-    \boldsymbol{b}_{{\omega}_{k}}^{+}
-  \end{pmatrix}\\
-  &= {\footnotesize
-    \setlength\arraycolsep{1pt}
-    \begin{pmatrix}
-      q_0^{+} -\omegawithbias{x}q_1^{+} -\omegawithbias{y}q_2^{+} -\omegawithbias{z}q_3^{+}\\
-      \omegawithbias{x} q_0^{+} +         q_1^{+} +  \omegawithbias{z}q_2^{+} -\omegawithbias{y}q_3^{+}\\
-      \omegawithbias{y} q_0^{+} -\omegawithbias{z}q_1^{+} +         q_2^{+} + \omegawithbias{x}q_3^{+}\\
-      \omegawithbias{z} q_0^{+} +\omegawithbias{y}q_1^{+} -\omegawithbias{x}q_2^{+} +         q_3^{+}\\
-      b_{\omega_{k_x}}^{+}\\
-      b_{\omega_{k_y}}^{+}\\
-      b_{\omega_{k_z}}^{+}
-    \end{pmatrix}
-  }
-\end{align}
-となるので，
-\begin{align}
-  &\boldsymbol{F}_{k} = \left. \frac{\partial f}{\partial \boldsymbol{x}}\right|_{\boldsymbol{x}_{k}^{+}, \boldsymbol{u}_{k+1}}\\
-  &=
-  {\tiny
-    \setlength\arraycolsep{1pt}
-    \left(
-    \begin{array}{cccc}
-      1 & -\omegawithbias{x} & -\omegawithbias{y} & -\omegawithbias{z}\\
-      \omegawithbias{x} & 1 & \omegawithbias{z} & -\omegawithbias{y}\\
-      \omegawithbias{y} & -\omegawithbias{z} & 1 &\omegawithbias{x}\\
-      \omegawithbias{z} & \omegawithbias{y} & -\omegawithbias{x} & 1\\
-      0 & 0 & 0 & 0\\
-      0 & 0 & 0 & 0\\
-      0 & 0 & 0 & 0
-    \end{array}\nonumber
-    \right.
-  }\\
-  & \left.
-  \begin{array}{ccc}
-     \tmpbibun{1} &  \tmpbibun{2} &  \tmpbibun{3}\\
-    -\tmpbibun{0} &  \tmpbibun{3} & -\tmpbibun{2}\\
-    -\tmpbibun{3} & -\tmpbibun{0} &  \tmpbibun{1}\\
-     \tmpbibun{2} & -\tmpbibun{1} & -\tmpbibun{0}\\
-     1 & 0 & 0\\
-     0 & 1 & 0\\
-     0 & 0 & 1
-  \end{array}
-  \right)\\
-  &=
-  \begin{pmatrix}
-    \Box & \triangle\\
-    \boldsymbol{O} & \boldsymbol{E}
-  \end{pmatrix}
-\end{align}
-よってPredicted covariance estimateは
-\begin{align}
-  \boldsymbol{P}_{k+1}^{-} &= \boldsymbol{F}_{k} \boldsymbol{P}_{k+1}^{+} \boldsymbol{F}_{k}^{T} +
-  \boldsymbol{Q}_{k+1}\\
-  &=
-  \begin{pmatrix}
-    \Box & \triangle\\
-    \boldsymbol{O} & \boldsymbol{E}
-  \end{pmatrix}
-  \begin{pmatrix}
-    \clubsuit & \heartsuit\\
-    \diamondsuit & \spadesuit
-  \end{pmatrix}
-  \begin{pmatrix}
-    \Box^{T} & \boldsymbol{O}\\
-    \triangle^{T} & \boldsymbol{E}
-  \end{pmatrix} +
-  \boldsymbol{Q}_{k+1}\\
-  &=
-  {\tiny
-    \begin{pmatrix}
-      \left(\Box \clubsuit + \triangle \diamondsuit \right) \Box^{T} + \left(\Box \heartsuit + \triangle \spadesuit \right) \triangle^{T} & \Box \heartsuit + \triangle \spadesuit\\
-      \diamondsuit \Box^{T} + \spadesuit \triangle^{T} & \spadesuit
-    \end{pmatrix}
-  } +
-  \boldsymbol{Q}_{k+1}\\
-  &=
-  {\tiny
-    \begin{pmatrix}
-      \left(\Box \clubsuit + \triangle \diamondsuit \right) \Box^{T} + \left(\Box \heartsuit + \triangle \spadesuit \right) \triangle^{T} + \boldsymbol{Q}_{k+1}^{upper} & \Box \heartsuit + \triangle \spadesuit\\
-      \diamondsuit \Box^{T} + \spadesuit \triangle^{T} & \spadesuit + \boldsymbol{Q}_{k+1}^{lower}
-    \end{pmatrix}
-  }\\
-  &=
-  \begin{pmatrix}
-    \clubsuit^{'} & \heartsuit^{'}\\
-    \diamondsuit^{'} & \spadesuit^{'}
-  \end{pmatrix}
-\end{align}
-注目は$\boldsymbol{F}_{k} \boldsymbol{P}_{k+1}^{+} \boldsymbol{F}_{k}^{T}$の右下$\spadesuit$が単調増加になってしまっているところ．
-これで予測の部分は終わり．
-ちなみに，$\boldsymbol{x}_{k+1}^{-}$はクォータニオンの要件である大きさ1を満たしていない可能性があるので，正規化する．
-
-次に，修正の部分．
-\begin{equation}
-  h(\boldsymbol{x}_{k+1}^{-}) = \tilde{\boldsymbol{q}}_{k+1}^{-\ast} \boldsymbol{g}^{W} \tilde{\boldsymbol{q}}_{k+1}^{-} =
-  \begin{pmatrix}
-    2\left(- q_0^{-} q_2^{-} + q_1^{-} q_3^{-}\right)\\
-    2\left(q_0^{-} q_1^{-} + q_2^{-} q_3^{-}\right)\\
-    {q_0^{-}}^2 - {q_1^{-}}^2 - {q_2^{-}}^2 + {q_3^{-}}^2
-  \end{pmatrix}
-  g
+\stephead{測定雑音だけが加わるとき}
+まず $\eta_q=\eta_b=0$ として，$D=\tfrac d2 G(q)$ とおく．入力を $\delta u$ だけ変えると
+$\bar q_{k+1}$ は $D\delta u$ だけ変わり，$b_{k+1}$ は変わらない．
+この変化率を成分ごとに並べた行列（ヤコビアン）が $V$ である．
+\[
+ V=\frac{\partial\bar x_{k+1}}{\partial u}
+ =\binom{\partial(q+D(u-b-n_g))/\partial u}{\partial(\rho b)/\partial u}
+ =\binom{D}{0_{3\times3}}.
+\]
+式\eqref{eq:noisy}の雑音項は $-Vn_g$．その共分散を計算する．
+\begin{align*}
+ Q_{\mathrm{gyro}}&=\mathbb E[(-Vn_g)(-Vn_g)\T]
+ =V\mathbb E[n_g n_g\T]V\T\\
+ &=\binom{D}{0}\Sigma_g\begin{pmatrix}D\T&0\end{pmatrix}
+ =\binom{D\Sigma_g}{0}\begin{pmatrix}D\T&0\end{pmatrix}.
+\end{align*}
+最後の積をとると，測定雑音だけが生む共分散は
+\begin{equation}\label{eq:gyro-noise}
+  Q_{\mathrm{gyro}}=(-V)\Sigma_g(-V)\T=
+  \begin{pmatrix}D\Sigma_g D\T&0\\0&0_{3\times3}\end{pmatrix}.
 \end{equation}
-より，
-\begin{align}
-  \boldsymbol{H}_{k+1} &= \left. \frac{\partial h}{\partial \boldsymbol{x}}\right|_{\boldsymbol{x}_{k+1}^{-}}\\
-  &=
-  2g
-  \begin{pmatrix}
-    -q_2^{-} &  q_3^{-} & -q_0^{-} &  q_1^{-} & 0 & 0 & 0\\
-     q_1^{-} &  q_0^{-} &  q_3^{-} &  q_2^{-} & 0 & 0 & 0\\
-     q_0^{-} & -q_1^{-} & -q_2^{-} &  q_3^{-} & 0 & 0 & 0
-  \end{pmatrix}\\
-  &=
-  \begin{pmatrix}
-    \pounds & \boldsymbol{O}
-  \end{pmatrix}
-\end{align}
-となる．
-よって
-\begin{align}
-  \boldsymbol{y}_{k+1} &= \boldsymbol{acc}_{k+1} - h(\boldsymbol{x}_{k+1}^{-})\\
-  \boldsymbol{S}_{k+1} &= \boldsymbol{H}_{k+1} \boldsymbol{P}_{k+1}^{-} \boldsymbol{H}_{k+1}^{T} + \boldsymbol{R}_{k+1}\\
-  \boldsymbol{K}_{k+1} &= \boldsymbol{P}_{k+1}^{-} \boldsymbol{H}_{k+1}^{T} \boldsymbol{S}_{k+1}^{-1}
-\end{align}
-となって
-\begin{align}
-  \boldsymbol{x}_{k+1}^{+} &= \boldsymbol{x}_{k+1}^{-} + \boldsymbol{K}_{k+1} \boldsymbol{y}_{k+1}\\
-  \boldsymbol{P}_{k+1}^{+} &= \left(\boldsymbol{E} - \boldsymbol{K}_{k+1} \boldsymbol{H}_{k+1}\right) \boldsymbol{P}_{k+1}^{-}
-\end{align}
-となる．
-$\boldsymbol{R}_{k+1}$が一定であれば，
-$\boldsymbol{P}_{k+1}^{+}$は今回の観測による影響は受けないことに注意．
-$\boldsymbol{H}_{k+1}$経由で次のサイクルから入る．
+ここで $\Sigma_g$ は $3\times3$，$V$ は $7\times3$ である．軸ごとに独立なら
+$\Sigma_g=\diag(\sigma_{g,x}^2,\sigma_{g,y}^2,\sigma_{g,z}^2)$ となる．
+\note{なぜ右下がゼロになるか}{ジャイロの読みが一回だけ大きくても，そのためにセンサのゼロ点が変わるわけではない．
+式\eqref{eq:gyro-noise}の右下は，測定雑音 $n_g$ からバイアスに直接伝わる分だけを表す．
+すでにあるバイアスの推定誤差までゼロになるわけではない．}
 
-また，
-\begin{align}
-  \boldsymbol{S}_{k+1} &= \boldsymbol{H}_{k+1} \boldsymbol{P}_{k+1}^{-} \boldsymbol{H}_{k+1}^{T} + \boldsymbol{R}_{k+1}\\
-  &=
-  \begin{pmatrix}
-    \pounds & \boldsymbol{O}
-  \end{pmatrix}
-  \begin{pmatrix}
-    \clubsuit^{'} & \heartsuit^{'}\\
-    \diamondsuit^{'} & \spadesuit^{'}
-  \end{pmatrix}
-  \begin{pmatrix}
-    \pounds & \boldsymbol{O}
-  \end{pmatrix}^{T} + \boldsymbol{R}_{k+1}\\
-  &=
-  \pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}
-\end{align}
-より
-\begin{align}
-  \boldsymbol{K}_{k+1} &= \boldsymbol{P}_{k+1}^{-} \boldsymbol{H}_{k+1}^{T} \boldsymbol{S}_{k+1}^{-1}\\
-  &=
-  \begin{pmatrix}
-    \clubsuit^{'} & \heartsuit^{'}\\
-    \diamondsuit^{'} & \spadesuit^{'}
-  \end{pmatrix}
-  \begin{pmatrix}
-    \pounds & \boldsymbol{O}
-  \end{pmatrix}^{T}
-  \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1}\\
-  &=
-  \begin{pmatrix}
-    \clubsuit^{'} \pounds^{T}\\
-    \diamondsuit^{'} \pounds^{T}
-  \end{pmatrix}
-  \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1}\\  &=
-  \begin{pmatrix}
-    \clubsuit^{'} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1}\\
-    \diamondsuit^{'} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1}
-  \end{pmatrix}\\
-  \boldsymbol{x}_{k+1}^{+} &= \boldsymbol{x}_{k+1}^{-} + \boldsymbol{K}_{k+1} \boldsymbol{y}_{k+1}\\
-  &=
-  \begin{pmatrix}
-    \tilde{\boldsymbol{q}}_{k+1}^{+}\\
-    \boldsymbol{b}_{{\omega}_{k+1}}^{+}
-  \end{pmatrix}\\
-  &=
-  \begin{pmatrix}
-    \tilde{\boldsymbol{q}}_{k+1}^{-}\\
-    \boldsymbol{b}_{{\omega}_{k+1}}^{-}
-  \end{pmatrix} +
-  \begin{pmatrix}
-    \clubsuit^{'} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1} \boldsymbol{y}_{k+1}\\
-    \diamondsuit^{'} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1} \boldsymbol{y}_{k+1}
-  \end{pmatrix}\\
-  \boldsymbol{P}_{k+1}^{+} &= \left(\boldsymbol{E} - \boldsymbol{K}_{k+1} \boldsymbol{H}_{k+1}\right) \boldsymbol{P}_{k+1}^{-}\\
-  &=
-  {\footnotesize
-    \left(\boldsymbol{E} -
-    \begin{pmatrix}
-      \clubsuit^{'} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1} \pounds & \boldsymbol{O}\\
-      \diamondsuit^{'} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1} \pounds & \boldsymbol{O}
-    \end{pmatrix}
-    \right) \boldsymbol{P}_{k+1}^{-}}\\
-  &=
-  \begin{pmatrix}
-    \boldsymbol{E} - \clubsuit^{'} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1} \pounds & \boldsymbol{O}\\
-    - \diamondsuit^{'} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1} \pounds & \boldsymbol{E}
-  \end{pmatrix}
-  \boldsymbol{P}_{k+1}^{-}\\
-  &=
-  {\tiny
-    \begin{pmatrix}
-      \boldsymbol{E} - \clubsuit^{'} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1} \pounds & \boldsymbol{O}\\
-      - \diamondsuit^{'} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1} \pounds & \boldsymbol{E}
-    \end{pmatrix}
-    \begin{pmatrix}
-      \clubsuit^{'} & \heartsuit^{'}\\
-      \diamondsuit^{'} & \spadesuit^{'}
-    \end{pmatrix}
-  }\\
-  &=
-  {\tiny
-    \begin{pmatrix}
-      \clubsuit^{'} - \clubsuit^{'} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1} \pounds \clubsuit^{'} & \heartsuit^{'} - \clubsuit^{'} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1} \pounds \heartsuit^{'}\\
-      \diamondsuit^{'} - \diamondsuit^{'} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1} \pounds \clubsuit^{'} & \spadesuit^{'} - \diamondsuit^{'} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1} \pounds \heartsuit^{'}
-    \end{pmatrix}
-  }
-\end{align}
+\topic{バイアスが変動するとき，右下をゼロにできない理由}
+式\eqref{eq:gyro-noise}には，バイアス自体の変動がまだ入っていない．
+式\eqref{eq:noisy}に戻り，姿勢のずれ $\eta_q$ とバイアスの変動 $\eta_b$ も含めて共分散を求める．
 
-さらに，更新の時と同様に$\boldsymbol{x}_{k+1}^{+}$はクォータニオンの要件である大きさ1を満たしていない可能性があるので，正規化する．
+\stephead{三つの雑音がどの成分に効くか}
+$I_j$ を $j$ 次の単位行列とする．姿勢とバイアスへの入力を並べると，雑音の伝播を一つの式で書ける．
+\[
+ \bar w_k =
+ \begin{pmatrix}-D&I_4&0\\0&0&I_3\end{pmatrix}
+ \begin{pmatrix} n_g\\ \eta_q\\ \eta_b\end{pmatrix}
+ =\binom{\eta_q-Dn_g}{\eta_b}.
+\]
+\stephead{四つのブロックを別々に計算する}
+上の 4 成分を $\xi=\eta_q-Dn_g$ と略記する．この時刻での $D$ は固定して扱う．
+\[
+ \bar Q_k=\mathbb E[\bar w_k\bar w_k\T]
+ =\begin{pmatrix}
+ \mathbb E[\xi\xi\T]&\mathbb E[\xi\eta_b\T]\\
+ \mathbb E[\eta_b\xi\T]&\mathbb E[\eta_b\eta_b\T]
+ \end{pmatrix}.
+\]
+左上は差の二乗なので，まず四項に分ける．
+\begin{align*}
+ \mathbb E[\xi\xi\T]&=\mathbb E[(\eta_q-Dn_g)(\eta_q\T-n_g\T D\T)]\\
+ &=\mathbb E[\eta_q\eta_q\T]-\underbrace{\mathbb E[\eta_q n_g\T]}_0 D\T
+  -D\underbrace{\mathbb E[n_g\eta_q\T]}_0+D\mathbb E[n_gn_g\T]D\T\\
+ &=Q_q+D\Sigma_g D\T .
+\end{align*}
+同じく独立性を使えば，右上と左下はゼロになる．右下には $\eta_b$ の分散が残る．
+\begin{align*}
+ \mathbb E[\xi\eta_b\T]&=\underbrace{\mathbb E[\eta_q\eta_b\T]}_0
+                         -D\underbrace{\mathbb E[n_g\eta_b\T]}_0=0,\\
+ \mathbb E[\eta_b\xi\T]&=\underbrace{\mathbb E[\xi\eta_b\T]\T}_0=0,\qquad
+ \mathbb E[\eta_b\eta_b\T]=Q_b .
+\end{align*}
+この四つの結果を戻し，ジャイロだけに由来する部分を式\eqref{eq:gyro-noise}で置き換える．
+\begin{equation}\label{eq:discreteQ}
+ \boxed{\bar Q_k=V\Sigma_g V\T+
+ \underbrace{\begin{pmatrix}Q_q&0\\0&Q_b\end{pmatrix}}_{Q_{\mathrm{sys}}}
+ =\begin{pmatrix}D\Sigma_gD\T+Q_q&0\\0&Q_b\end{pmatrix}.}
+\end{equation}
+例えば一軸のバイアスが一区間に $+c$ または $-c$ だけ等確率で変わるとする（$c>0$）．
+この軸の変動を $\eta$ と書くと，平均と分散は
+\[
+ \mathbb E[\eta]=\tfrac12 c+\tfrac12(-c)=0,\qquad
+ \mathbb E[\eta^2]=\tfrac12 c^2+\tfrac12(-c)^2=c^2>0 .
+\]
+\note{右下に入れるのは変動の分散}{この軸に対応する $Q_b$ の対角成分は $c^2$ である．
+ここで $Q_b=0$ と置くと，毎回 $b_{k+1}=\rho b_k$ と確実に決まると仮定したことになる．
+ジャイロの測定雑音を大きく見積もっても，この変動は補えない．}
 
-ところで$\boldsymbol{P}^{+}$が対角行列だとすると
-\begin{align}
-\boldsymbol{P}_{k+1}^{-} &= \boldsymbol{F}_{k} \boldsymbol{P}_{k+1}^{+} \boldsymbol{F}_{k}^{T} +
-  \boldsymbol{Q}_{k+1}\\
-  &=
-  {\tiny
-    \begin{pmatrix}
-      \Box \clubsuit \Box^{T} + \triangle \spadesuit \triangle^{T} + \boldsymbol{Q}_{k+1}^{upper} & \triangle \spadesuit\\
-      \spadesuit \triangle^{T} & \spadesuit + \boldsymbol{Q}_{k+1}^{lower}
-    \end{pmatrix}
-  }\\
-  &=
-  \begin{pmatrix}
-    \clubsuit^{'} & \triangle \spadesuit\\
-    \spadesuit \triangle^{T} & \spadesuit + \boldsymbol{Q}_{k+1}^{lower}
-  \end{pmatrix}\\
-  \boldsymbol{P}_{k+1}^{+} &=
-  {\tiny
-    \begin{pmatrix}
-      \clubsuit^{'} - \clubsuit^{'} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1} \pounds \clubsuit^{'} & \triangle \spadesuit\\
-      \spadesuit \triangle^{T} - \spadesuit \triangle^{T} \pounds^{T} \left(\pounds \clubsuit^{'} \pounds^{T} + \boldsymbol{R}_{k+1}\right)^{-1} \pounds \clubsuit^{'} & \spadesuit + \boldsymbol{Q}_{k+1}^{lower}
-    \end{pmatrix}
-  }
-\end{align}
-となるので，対角行列ではないっぽい．
+\topic{非線形の予測式からヤコビアンを作る}\label{sec:ekf}
+三次元の姿勢推定では，角速度と姿勢の積が現れる．この積を含む予測式をそのまま使い，
+誤差がどう伝わるかだけを一次近似する方法が拡張カルマンフィルタ（EKF）である．
 
-ところで，$\boldsymbol{Q}$と$\boldsymbol{R}$の決め方としては，やはりセンサの信頼度を入れるのが正解っぽい．
-$\boldsymbol{R}$はそのままセンサの分散を入れれば良いが，$\boldsymbol{Q}$が問題．
-一説によると
-\begin{align}
-  \boldsymbol{V}_{k+1} &= \frac{\partial f}{\partial \boldsymbol{u}_{k+1}}\\
-  \boldsymbol{Q}_{k+1} &=
-  \boldsymbol{V}_{k+1}
-  \begin{pmatrix}
-    \sigma_{\omega_x}^2 & 0 & 0\\
-    0 & \sigma_{\omega_y}^2 & 0\\
-    0 & 0 & \sigma_{\omega_x}^2
-  \end{pmatrix}
-  \boldsymbol{V}_{k+1}^{T}\\
-  \boldsymbol{R}_{k+1} &=
-  \begin{pmatrix}
-    \sigma_{acc_x}^2 & 0 & 0\\
-    0 & \sigma_{acc_y}^2 & 0\\
-    0 & 0 & \sigma_{acc_x}^2
-  \end{pmatrix}
-\end{align}
-とするのが良い？
-こうすると，$\boldsymbol{Q}$の右下は$\boldsymbol{O}$になる．
+\stephead{予測式を二通りに書く}
+式\eqref{eq:noisy}の雑音をゼロとし，$(q,b)=(\hat q_k^+,\hat b_k^+)$ で評価する．
+$D=\tfrac d2G(q)$ を思い出そう．式\eqref{eq:omega}より，
+\begin{align*}
+ f_q(q,b)&=q+\tfrac d2G(q)(u-b)
+ =q+\tfrac d2\Omega(u-b)q
+ =\left(I_4+\tfrac d2\Omega(u-b)\right)q,\\
+ f_b(q,b)&=\rho b,\qquad \hat{\bar x}^-=\binom{f_q(q,b)}{f_b(q,b)}.
+\end{align*}
+ここでバーは正規化前を表す．
 
-\begin{align}
-  \boldsymbol{V}_{k+1} &= \frac{\partial f}{\partial \boldsymbol{u}_{k+1}}\\
-  &=
-  \begin{pmatrix}
-    -\tmpbibun{1} & -\tmpbibun{2} & -\tmpbibun{3}\\
-     \tmpbibun{0} & -\tmpbibun{3} &  \tmpbibun{2}\\
-     \tmpbibun{3} &  \tmpbibun{0} & -\tmpbibun{1}\\
-    -\tmpbibun{2} &  \tmpbibun{1} &  \tmpbibun{0}\\
-    0 & 0 & 0\\
-    0 & 0 & 0\\
-    0 & 0 & 0
-  \end{pmatrix}\\
-  &=
-  \begin{pmatrix}
-    \boldsymbol{V}_{k+1}^{upper}\\
-    \boldsymbol{O}
-  \end{pmatrix}\\
-  \boldsymbol{Q}_{k+1}
-  &=
-  \boldsymbol{V}_{k+1}
-  \boldsymbol{\Sigma}_{\boldsymbol{\omega}}
-  \boldsymbol{V}_{k+1}^{T}\\
-  &=
-  \begin{pmatrix}
-    \boldsymbol{V}_{k+1}^{upper} \boldsymbol{\Sigma}_{\boldsymbol{\omega}} {\boldsymbol{V}_{k+1}^{upper}}^{T} & \boldsymbol{O}\\
-    \boldsymbol{O} & \boldsymbol{O}
-  \end{pmatrix}
-\end{align}
+\stephead{一方を固定して，もう一方だけを動かす}
+$b$ を固定して $q$ を動かすときは右端の式が便利である．
+$q$ を固定して $b$ を動かすときは，最初の式で $D$ が定数になる．
+\begin{align*}
+ f_q(q+\delta q,b)-f_q(q,b)
+ &=\underbrace{\left(I_4+\tfrac d2\Omega(u-b)\right)}_{U}\delta q,\\
+ f_q(q,b+\delta b)-f_q(q,b)
+ &=D(u-b-\delta b)-D(u-b)=-D\delta b,\\
+ f_b(q+\delta q,b+\delta b)-f_b(q,b)&=\rho(b+\delta b)-\rho b=\rho\delta b .
+\end{align*}
+両方を同時に動かすと，さらに $-\tfrac d2 G(\delta q)\delta b$ が現れる．
+これは二つの微小量の積なので，一次近似では省く．残った係数を並べれば，
+\[
+ \binom{\delta\bar q^-}{\delta b^-}
+ \simeq
+ \underbrace{\begin{pmatrix}U&-D\\0&\rho I_3\end{pmatrix}}_{\bar F_k}
+ \binom{\delta q}{\delta b}.
+\]
+右上が負なのは，ジャイロの読みからバイアスを引くためである．
 
-\subsection{autopilotの実装}
-\url{http://autopilot.sourceforge.net/kalman.html}がwebページでは紹介されているけど，実装はもっと別のことをしているっぽい．
-ジャイロが2つしかついていないっぽいのと，$C$の計算が謎い．
-
-\begin{align}
-  \boldsymbol{A} =
-  \begin{pmatrix}
-    0 & -p & -q & 0 & \frac{q_1}{2} & \frac{q_2}{2}\\
-    p & 0 & 0 & -q & -\frac{q_0}{2} & \frac{q_3}{2}\\
-    q & 0 & 0 & p & -\frac{q_3}{2} & -\frac{q_0}{2}\\
-    0 & q & -p & 0 & \frac{q_2}{2} & -\frac{q_1}{2}\\
-    0 & 0 & 0 & 0 & 0 & 0\\
-    0 & 0 & 0 & 0 & 0 & 0
-  \end{pmatrix}\\
-  \boldsymbol{Q} =
-  \begin{pmatrix}
-    0.01^2\\
-    & 0.01^2\\
-    && 0.01^2\\
-    &&& 0.01^2\\
-    &&&& 0.03\\
-    &&&&& 0.03
-  \end{pmatrix}\\
-  \boldsymbol{P}^{-}_{k+1} = \boldsymbol{P}^{+}_{k} + \Delta t \left(\boldsymbol{Q} + \boldsymbol{A}_{k+1} \boldsymbol{P}^{+}_{k} + \boldsymbol{P}^{+}_{k} \boldsymbol{A}_{k+1}^{T} \right)\\
-  \tilde{\boldsymbol{q}}_{k+1}^{-} = \tilde{\boldsymbol{q}}_{k}^{+} +
-  \Delta t
-  \begin{pmatrix}
-    0 & -p & -q & 0\\
-    p & 0 & 0 & -q\\
-    q & 0 & 0 & p\\
-    0 & q & -p & 0
-  \end{pmatrix}
-  \tilde{\boldsymbol{q}}_{k}^{+}
-\end{align}
-
-\subsection{Discrete-time extended Kalman filter}
-\url{https://en.wikipedia.org/wiki/Extended_Kalman_filter#Discrete-time_extended_Kalman_filter} によると，わざわざ自分で離散系に直さなくても良いらしい．
-
-\begin{align}
-  \dot{\boldsymbol{x}}_{t}
-  &=
-  f(\boldsymbol{x}_{t}, \boldsymbol{u}_{t})\\
-  &=
-  \begin{pmatrix}
-    \dot{\tilde{\boldsymbol{q}}}_{t}\\
-    \dot{\boldsymbol{b}}_{\boldsymbol{\omega}_t}
-  \end{pmatrix}\\
-  &=
-  \begin{pmatrix}
-    \frac{1}{2}
-    \boldsymbol{\Omega}(\boldsymbol{\omega}_t - \boldsymbol{b}_{\boldsymbol{\omega}_t})
-    \tilde{\boldsymbol{q}}_{t}\\
-    0\\
-    0\\
-    0
-  \end{pmatrix}
-\end{align}
-より
-\begin{align}
-  \boldsymbol{F}_{t}
-  &=
-  \left. \frac{\partial f}{\partial \boldsymbol{x}}\right|_{\boldsymbol{x}_{t}, \boldsymbol{u}_{t}}\\
-  &=
-  \begin{pmatrix}
-    \multicolumn{4}{c}{\multirow{4}{*}{$\frac{1}{2} \boldsymbol{\Omega}(\boldsymbol{\omega}_t - \boldsymbol{b}_{\boldsymbol{\omega}_t})$}} &  \frac{q_1}{2} &  \frac{q_2}{2} & \frac{q_3}{2}\\
-    \multicolumn{4}{c}{} & -\frac{q_0}{2} &  \frac{q_3}{2} & -\frac{q_2}{2}\\
-    \multicolumn{4}{c}{} & -\frac{q_3}{2} & -\frac{q_0}{2} &  \frac{q_1}{2}\\
-    \multicolumn{4}{c}{} &  \frac{q_2}{2} & -\frac{q_1}{2} &  \frac{q_0}{2}\\
-    \multicolumn{7}{c}{\multirow{3}{*}{$\boldsymbol{O}$}}\\
-    \multicolumn{7}{c}{}\\
-    \multicolumn{7}{c}{}
-  \end{pmatrix}
-\end{align}
-となって
-\begin{equation}
-  \dot{\boldsymbol{P}}_{t} = \boldsymbol{F}_{t} \boldsymbol{P}_{t} + \boldsymbol{P}_{t} \boldsymbol{F}_{t}^{T} + \boldsymbol{Q}_{t}
+\stephead{線形フィルタの予測式との対応}
+誤差に雑音を戻すと $\bar e_{k+1}^-\simeq \bar F_k e_k^++\bar w_k$．
+式\eqref{eq:predict}と同じ展開により，正規化前の共分散は
+\begin{equation}\label{eq:predict-ekf}
+ \bar P^-=\bar F_k P_k^+\bar F_k\T + \bar Q_k .
 \end{equation}
 
-これは結局普通のEKFとほぼ同じなんだけど，
-\begin{itemize}
-  \item $(\Delta t)^2$の項が消えている
-  \item $Q$が微分の式にかける
-\end{itemize}
-なので，こちらの方が効率良さそう．
+\topic{予測共分散のブロック積を計算する}
+姿勢とバイアスの誤差がどう結び付くかを調べる．前回の共分散のうち，
+姿勢の分散を $A_k$，バイアスの分散を $B_k$，相互共分散を $C_k$ と置く．
+\[
+ P_k^+=\begin{pmatrix}A_k&C_k\\C_k\T&B_k\end{pmatrix},\qquad
+ A_k\in\mathbb R^{4\times4},\quad C_k\in\mathbb R^{4\times3},\quad
+ B_k\in\mathbb R^{3\times3}.
+\]
+
+\stephead{まず左から状態のヤコビアンを掛ける}
+式\eqref{eq:predict-ekf}の積を二段階に分ける．一段目では，前回の姿勢とバイアスの誤差がどう混ざるかを見る．
+\begin{align*}
+ \bar F_k P_k^+
+ &=\begin{pmatrix}U&-D\\0&\rho I_3\end{pmatrix}
+   \begin{pmatrix}A_k&C_k\\C_k\T&B_k\end{pmatrix}\\
+ &=\begin{pmatrix}UA_k-DC_k\T&UC_k-DB_k\\
+                  \rho C_k\T&\rho B_k\end{pmatrix}.
+\end{align*}
+上の行を左から $M=UA_k-DC_k\T$，$N=UC_k-DB_k$ と置いておく．
+
+\stephead{次に右から転置を掛ける}
+先ほどの $M,N$ を使い，姿勢とバイアスの相互共分散が右上に現れるところを追う．
+\begin{align*}
+ \bar F_k P_k^+\bar F_k\T
+ &=\begin{pmatrix}M&N\\\rho C_k\T&\rho B_k\end{pmatrix}
+   \begin{pmatrix}U\T&0\\-D\T&\rho I_3\end{pmatrix}\\
+ &=\begin{pmatrix}MU\T-ND\T&\rho N\\
+   \rho(C_k\T U\T-B_kD\T)&\rho^2 B_k\end{pmatrix}.
+\end{align*}
+左下は右上の転置になっている．式\eqref{eq:discreteQ}の雑音を足して $M,N$ を戻す．
+\begin{align*}
+ \bar A^-&=UA_kU\T-DC_k\T U\T-UC_kD\T+DB_kD\T+D\Sigma_gD\T+Q_q,\\
+ \bar C^-&=\rho(UC_k-DB_k),\\
+ \bar B^-&=\rho^2 B_k+Q_b.
+\end{align*}
+\note{初めに相関がなくても}{$C_k=0$ から始めると，
+$\bar C^-=-\rho D B_k$ となる．一軸の式\eqref{eq:one}で $c=0$ から $h=-ds$ が生じたのと
+同じ仕組みである．}
+
+\topic{正規化すると共分散も変わる}
+予測式は微分方程式を直線で近似するので，予測後の長さは必ずしも 1 にならない．
+$\nu=u-b$，$\|q\|=1$ とし，$\Omega=\Omega(\nu)$ と略記する．
+\begin{align*}
+ \|\bar q^-\|^2&=\left(q+\tfrac d2\Omega q\right)\T\left(q+\tfrac d2\Omega q\right)\\
+ &=1+\tfrac d2 q\T(\Omega+\Omega\T)q+\tfrac{d^2}{4}\|\Omega q\|^2
+ =1+\tfrac{d^2}{4}\|\Omega q\|^2 .
+\end{align*}
+したがって $\Omega q\ne0$ なら，予測値をその長さで割って単位球面に戻す．
+
+\stephead{長さで割る操作を微分する}
+正規化前の 4 成分を $r\ne0$，長さを $s=\sqrt{r\T r}$ とし，$N(r)=r/s$ と定義する．
+$s^2=r\T r$ の両辺の微分を取ると，
+\[
+ 2s\,\mathrm ds=(\mathrm dr)\T r+r\T\mathrm dr=2r\T\mathrm dr,
+ \qquad \mathrm ds=\frac{r\T\mathrm dr}{s}.
+\]
+割り算の微分に代入し，$\mathrm dr$ を右にまとめる．
+\begin{align*}
+ \mathrm dN&=\frac{\mathrm dr}{s}-\frac{r}{s^2}\,\mathrm ds
+ =\left(\frac{I_4}{s}-\frac{rr\T}{s^3}\right)\mathrm dr,\\
+ J(r)&=\frac{\partial N}{\partial r}=\frac{I_4-N(r)N(r)\T}{\|r\|}.
+\end{align*}
+
+\stephead{姿勢とバイアスの誤差に適用する}
+バイアス $b'$ は変えない．誤差の変換は一次までで
+$\delta x\simeq L\,\delta\bar x$ だから，共分散の左右に $L$ と $L\T$ を掛ける．
+\begin{equation}\label{eq:normalization}
+ \bar x=\binom{r}{b'}\quad\longmapsto\quad
+ \hat x=\binom{N(r)}{b'},\qquad
+ P=L\bar P L\T,\quad L=\diag(J(r),I_3).
+\end{equation}
+$J=J(r)$ と略記して実際に積を取ると，
+\[
+ L\bar P L\T
+ =\begin{pmatrix}J\bar A&J\bar C\\\bar C\T&\bar B\end{pmatrix}
+ \begin{pmatrix}J\T&0\\0&I_3\end{pmatrix}
+ =\begin{pmatrix}J\bar A J\T&J\bar C\\\bar C\T J\T&\bar B\end{pmatrix}.
+\]
+$Jr=0$ なので長さ方向の誤差が消える．この操作を予測の直後と観測更新の直後に行う．
+
+\topic{加速度計の観測式を線形化する}
+一軸の例では，観測は角度一つだった．今度は加速度計の 3 軸出力をそのまま観測値 $z$ とし，
+その雑音の共分散を $R$ とする．単位は $(\mathrm{m/s^2})^2$ である．
+
+\stephead{回転行列の第 3 行を使う}
+$q=\hat q_{k+1}^-$ とし，センサの並進加速度が無視できると仮定する．
+式\eqref{eq:acc}で $\rot(q)\T$ に $\ez$ を掛けると，回転行列の第 3 行が縦に並ぶ．
+この予測値を $h(q)$ と呼ぶ．
+\[
+ h(q)=g\rot(q)\T\ez
+ =g\begin{pmatrix}M_{31}\\M_{32}\\M_{33}\end{pmatrix}
+ =g\begin{pmatrix}2(q_1q_3-q_0q_2)\\2(q_0q_1+q_2q_3)\\
+ q_0^2-q_1^2-q_2^2+q_3^2\end{pmatrix},\qquad M=\rot(q).
+\]
+
+\stephead{行ごとに微小変化を求める}
+積の微分 $\mathrm d(ab)=a\,\mathrm db+b\,\mathrm da$ を各成分に適用する．
+\begin{align*}
+ \mathrm dh_x/(2g)&=q_3\,\mathrm dq_1+q_1\,\mathrm dq_3-q_2\,\mathrm dq_0-q_0\,\mathrm dq_2,\\
+ \mathrm dh_y/(2g)&=q_1\,\mathrm dq_0+q_0\,\mathrm dq_1+q_3\,\mathrm dq_2+q_2\,\mathrm dq_3,\\
+ \mathrm dh_z/(2g)&=q_0\,\mathrm dq_0-q_1\,\mathrm dq_1-q_2\,\mathrm dq_2+q_3\,\mathrm dq_3 .
+\end{align*}
+$\mathrm dq_0,\ldots,\mathrm dq_3$ の順に係数を並べる．観測式にはバイアスが直接現れないので，
+$b$ による微分はゼロである．
+\[
+ H_q=2g\begin{pmatrix}
+ -q_2&q_3&-q_0&q_1\\q_1&q_0&q_3&q_2\\q_0&-q_1&-q_2&q_3
+ \end{pmatrix},\qquad H=\begin{pmatrix}H_q&0_{3\times3}\end{pmatrix}.
+\]
+真の姿勢を $q+\delta q$ とすれば，観測雑音 $v$ を含む残差は
+\[
+ y=z-h(q)=h(q+\delta q)+v-h(q)\simeq H_q\delta q+v=He^-+v .
+\]
+これで，線形フィルタと同じ形の誤差の式が得られた．
+\note{加速しているとき}{並進加速度が大きいと重力だけの観測モデルが崩れる．
+この場合は $R$ を大きくして補正を弱めるか，更新を見送る．}
+
+\topic{観測からバイアスまで補正が届く仕組み}
+正規化後の予測共分散を $P^-=\left(\begin{smallmatrix}A&C\\C\T&B\end{smallmatrix}\right)$ とする．
+$A$ は姿勢，$B$ はバイアスの共分散，$C$ は両者の相互共分散である．
+
+\stephead{観測行列の右半分がゼロでも，ゲインの下半分は残る}
+一軸の例では，相互共分散を通してバイアスが補正された．ここでも $C$ がゲインのどこに現れるかを調べる．
+\begin{align*}
+ P^-H\T&=\begin{pmatrix}A&C\\C\T&B\end{pmatrix}\binom{H_q\T}{0}
+ =\binom{AH_q\T}{C\T H_q\T},\\
+ S&=H(P^-H\T)+R=\begin{pmatrix}H_q&0\end{pmatrix}\binom{AH_q\T}{C\T H_q\T}+R
+ =H_qAH_q\T+R,\\
+ K&=P^-H\T S^{-1}=\binom{AH_q\T S^{-1}}{C\T H_q\T S^{-1}} .
+\end{align*}
+$y=z-h(\hat q^-)$ にこのゲインを掛けて予測値に加えると，
+\[
+ \hat{\bar q}^+=\hat q^-+AH_q\T S^{-1}y,\qquad
+ \hat b^+=\hat b^-+C\T H_q\T S^{-1}y .
+\]
+
+\stephead{更新で減る分散を計算する}
+式\eqref{eq:gain}の $KSK\T$ に代入する．$S^{-1}S=I_3$ と $S\T=S$ を使い，繰り返す積を $T=H_q\T S^{-1}H_q$ とおく．
+\begin{align*}
+ KSK\T&=\binom{AH_q\T}{C\T H_q\T}S^{-1}
+        \begin{pmatrix}H_qA&H_qC\end{pmatrix}\\
+ &=\begin{pmatrix}A T A&A T C\\C\T TA&C\T TC\end{pmatrix}.
+\end{align*}
+したがって，正規化前の共分散は
+\[
+ \bar P^+=P^--KSK\T
+ =\begin{pmatrix}A-A T A&C-A T C\\C\T-C\T TA&B-C\T TC\end{pmatrix}.
+\]
+式\eqref{eq:normalization}で正規化する．バイアス側のブロックは変わらない．
+
+\stephead{バイアスの分散はどこまで減るか}
+$P_{bb}^+=B-C\T H_q\T S^{-1}H_qC$．角度の例と同じく，相互共分散を通じて
+バイアスも補正される．ただし，静止姿勢では重力軸周りの微小回転は $h$ を変えず，
+その軸のバイアスを重力だけで識別できない．減衰で推定値を抑えても
+絶対方位の情報は増えない．実際，任意の角度 $\psi$ について
+\[
+  g(\rot_z(\psi)\rot)\T\ez=g\rot\T\rot_z(\psi)\T\ez=g\rot\T\ez .
+\]
+方位を拘束するには地磁気や外部の姿勢観測などが必要になる．

@@ -1,0 +1,96 @@
+\partmark{付録 B　機体の速度と姿勢表現の変換}
+\topic{傾いた機体で速度と比力を確かめる}\label{sec:rotation-example}
+\begin{center}
+\begin{minipage}{.35\linewidth}\centering
+\begin{tikzpicture}[>=Stealth,thick,scale=1.03]
+  \draw[->,red!83!black,dashed] (-.2,0)--(2.5,0) node[right] {$x_W$};
+  \draw[->,blue!80!black,dashed] (0,-.2)--(0,2.35) node[above] {$z_W$};
+  \draw[->,red!83!black] (0,0)--(1.7,-1.7) node[right] {$x_A$};
+  \draw[->,blue!80!black] (0,0)--(1.7,1.7) node[right] {$z_A$};
+  \draw[->,rust] (0,1.13) arc(90:45:1.13);
+  \node[rust] at (.69,1.55) {$45^\circ$};
+  \fill[ink] (0,0) circle(1.7pt);
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}{.62\linewidth}
+{\bfseries ピッチ角 $45^\circ$ で機体の $x$ 軸周りに回す}\par
+ジャイロが角速度 $(\omega,0,0)\T$ を測るとき，
+世界座標での回転軸は斜めを向いている．
+\[
+ \om^W=\rot_y(\pi/4)\om^A
+       =\tfrac{\omega}{\sqrt{2}}(1,0,-1)\T .
+\]
+例えば機体の $z$ 軸の先端は，この瞬間，世界座標の
+$-y$ 方向へ速さ $\omega$ で動く（$\omega>0$）．
+\end{minipage}
+\end{center}
+
+$c=1/\sqrt 2$ とし，時間 $\dd$ の間にロール角を $\delta=\omega\dd$ だけ増やす．
+回転の前後で機体の単位ベクトル $\ez$ を世界座標に変換する．
+\begin{align*}
+ p^W(t)&=\rot_y(\pi/4)\ez=(c,0,c)\T,\\
+ p^W(t+\dd)&=\rot_y(\pi/4)\rot_x(\delta)\ez
+ =\begin{pmatrix}c&0&c\\0&1&0\\-c&0&c\end{pmatrix}
+   \begin{pmatrix}0\\-\sin\delta\\\cos\delta\end{pmatrix}
+ =\begin{pmatrix}c\cos\delta\\-\sin\delta\\c\cos\delta\end{pmatrix},\\
+ \dot p^W(t)&=\lim_{\dd\to0}\frac{1}{\dd}
+  \begin{pmatrix}c(\cos\delta-1)\\-\sin\delta\\c(\cos\delta-1)\end{pmatrix}
+ =\begin{pmatrix}0\\-\omega\\0\end{pmatrix}.
+\end{align*}
+外積から計算しても $\om^W\times p^W=(0,-2c^2\omega,0)\T$ となり一致する．
+
+\stephead{速度も機体座標で表すとき}
+センサ位置の速度 $v^W=\rot v^A$ を微分して，式\eqref{eq:rot}を代入する．
+\begin{align*}
+ a^W&=\dot{\rot}v^A+\rot\dot v^A,\\
+ \rot\T a^W&=\rot\T\dot{\rot}v^A+\rot\T\rot\dot v^A
+             =\om^A\times v^A+\dot v^A,\\
+ f^A&=\dot v^A+\om^A\times v^A+g\rot\T\ez .
+\end{align*}
+座標軸自体が回る分を，外積の項で補っている．
+
+\topic{クォータニオンと三つの角度を相互に変換する}
+\stephead{半角の積を順に計算する}
+角度 $\alpha,\beta,\gamma$ の半角の余弦と正弦を $C_\alpha=\cos(\alpha/2)$，
+$S_\alpha=\sin(\alpha/2)$ などと書く．各軸の回転は
+\[
+ q_x=(C_\alpha,S_\alpha,0,0),\quad q_y=(C_\beta,0,S_\beta,0),\quad
+ q_z=(C_\gamma,0,0,S_\gamma).
+\]
+式\eqref{eq:DCM}の順に合成する．$\bm e_y\times\bm e_x=-\ez$ なので，
+\[
+ q_y\otimes q_x=(C_\beta C_\alpha,\ C_\beta S_\alpha,\ S_\beta C_\alpha,\ -S_\beta S_\alpha)
+ =(a_0,a_1,a_2,a_3).
+\]
+さらに左から $q_z$ を掛けると，
+\[
+ q=\begin{pmatrix}
+ C_\gamma a_0-S_\gamma a_3\\C_\gamma a_1-S_\gamma a_2\\
+ C_\gamma a_2+S_\gamma a_1\\C_\gamma a_3+S_\gamma a_0
+ \end{pmatrix}
+ =\begin{pmatrix}
+ C_\gamma C_\beta C_\alpha+S_\gamma S_\beta S_\alpha\\
+ C_\gamma C_\beta S_\alpha-S_\gamma S_\beta C_\alpha\\
+ C_\gamma S_\beta C_\alpha+S_\gamma C_\beta S_\alpha\\
+ S_\gamma C_\beta C_\alpha-C_\gamma S_\beta S_\alpha
+ \end{pmatrix}.
+\]
+\stephead{回転行列の同じ位置を比較する}
+式\eqref{eq:quat-rot}で $M=\rot(q)$ と置く．例えば第 3 行第 1 列では，単位行列の項は
+ゼロ，外積行列の成分は $-q_2$ なので，$M_{31}=0+2q_3q_1-2q_0q_2$．
+同じ手順で式\eqref{eq:DCM}の第 3 行と第 1 列を比較する．
+\begin{align*}
+ M_{31}&=2(q_1q_3-q_0q_2)=-s_\beta,\\
+ M_{32}&=2(q_2q_3+q_0q_1)=s_\alpha c_\beta,\\
+ M_{33}&=q_0^2-q_1^2-q_2^2+q_3^2=c_\alpha c_\beta,\\
+ M_{11}&=q_0^2+q_1^2-q_2^2-q_3^2=c_\gamma c_\beta,\\
+ M_{21}&=2(q_1q_2+q_0q_3)=s_\gamma c_\beta.
+\end{align*}
+$|\beta|<\pi/2$ なら $\sqrt{M_{32}^2+M_{33}^2}=c_\beta>0$ なので，
+\[
+ \alpha=\atan(M_{32},M_{33}),\quad
+ \beta=\atan(-M_{31},\sqrt{M_{32}^2+M_{33}^2}),\quad
+ \gamma=\atan(M_{21},M_{11}) .
+\]
+ピッチが $90^\circ$ をまたぐと表示角が飛ぶことがある．推定結果の連続性は回転行列や，
+符号をそろえたクォータニオンで確認する．
