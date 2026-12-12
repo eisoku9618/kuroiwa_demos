@@ -1,23 +1,27 @@
 \partmark{一軸のフィルタと数値例}
 \topic{ロール角とバイアスを同時に推定する}\label{sec:rpy_kalman_filter}
-最初の例に戻り，水平に近い姿勢でロールの一軸に注目する．機体の前後方向を $x$ 軸とし，
-その軸周りの角速度を $\omega_x^A$ と書く．ここではこれをロール角の変化率とみなす．
-ジャイロ出力を $u=\omega_x^A+b+n_g$ とする．$b$ はゆっくり変わるバイアス，
-$n_g$ は一回の角速度測定に加わる雑音である．
+02 では角度のずれを $w_\alpha$ にまとめた．今度は，その分散のうちどれだけがジャイロの読みのばらつきに由来するかを調べる．
 
-\stephead{角度を積分し，バイアスを引く}
-一区間の長さを $d=\dd$，状態を $x=(\alpha,b)\T$ とする．
-区間の初めのバイアスを使い，区間の終わりに独立な増分 $\eta_b$ を加えるモデルでは，
+\stephead{角速度の測定雑音は角度にどう伝わるか}
+水平に近い機体で，前後軸周りの角速度 $\omega$ をロール角の変化率とみなす．
+02 の $u=\omega+b$ で省いたジャイロの測定雑音を $n_g$ と書く．ゆっくり変わるバイアス $b$ と区別して式に戻すと，
+\[
+ u=\omega+b+n_g \quad\Longrightarrow\quad \omega=u-b-n_g .
+\]
+区間の長さを $d=\dd$，角速度を区間平均とする．積分で生じる他のモデル化誤差を $\eta_\alpha$，
+区間の終わりに加わるバイアスの変化を $\eta_b$ と置くと，
 \begin{align*}
- \alpha_{k+1}&=\alpha_k+d(u_{k+1}-b_k)+\eta_\alpha-d\,n_g,\\
- b_{k+1}&=b_k+\eta_b,\qquad z_{k+1}=\alpha_{k+1}+v_{k+1}.
+ \alpha_{k+1}&=\alpha_k+d(u_{k+1}-b_k-n_g)+\eta_\alpha\\
+ &=\alpha_k+d(u_{k+1}-b_k)+\underbrace{\eta_\alpha-d\,n_g}_{w_\alpha},\\
+ b_{k+1}&=b_k+\underbrace{\eta_b}_{w_b},\qquad z_{k+1}=\alpha_{k+1}+v_{k+1}.
 \end{align*}
-$\eta_\alpha$ は角度のモデル化誤差である．式\eqref{eq:process}，\eqref{eq:observation}の行列は
+読みが大きすぎれば，そのまま積分した角度も大きすぎる．これを差し引くので符号は負になる．
+状態 $x=(\alpha,b)\T$ と式\eqref{eq:process}，\eqref{eq:observation}の行列は 02，03 と同じである．
 \[
  F=\begin{pmatrix}1&-d\\0&1\end{pmatrix},\qquad
  B=\begin{pmatrix}d\\0\end{pmatrix},\qquad H=\begin{pmatrix}1&0\end{pmatrix}.
 \]
-状態の雑音を $w_k=(\eta_\alpha-dn_g,\eta_b)\T$ とする．三つの成分
+$w_k=(w_\alpha,w_b)\T$ の各成分の分散を $q_\alpha,q_b$ と書く．
 $\eta_\alpha,n_g,\eta_b$ は独立かつ平均ゼロとし，$\sigma_g^2=\mathbb E[n_g^2]$ と置く．
 \begin{align*}
  q_\alpha &= \mathbb E[(\eta_\alpha-dn_g)^2]
