@@ -99,8 +99,8 @@ $\omega$ にバイアスが加わったものだから，$u=\omega+b$，すな�
  \alpha_{k+1}&=\alpha_k-d b_k+d u_{k+1},\\
  b_{k+1}&=b_k=0\cdot\alpha_k+1\cdot b_k+0\cdot u_{k+1}.
 \end{align*}
-例えば $d=0.1$ 秒，$u_{k+1}=3.1^\circ/\mathrm{s}$ なら，前ページの状態から
-$10^\circ+0.1\,\mathrm{s}\times(3.1-0.1)^\circ/\mathrm{s}=10.3^\circ$ に進む．
+前ページの例で $d=0.1$ 秒，$u_{k+1}=3.1^\circ/\mathrm{s}$ なら，
+$10^\circ+0.1\,\mathrm{s}\times(3.1-0.1)^\circ/\mathrm{s}=10.3^\circ$ となる．
 
 \stephead{二つの式の係数を縦に並べる}
 前の状態に掛かる係数をまとめた行列を $F$，入力に掛かる係数をまとめた列を $B$ とする．
@@ -118,18 +118,31 @@ $10^\circ+0.1\,\mathrm{s}\times(3.1-0.1)^\circ/\mathrm{s}=10.3^\circ$ に進む�
 \[
  x_{k+1}=F x_k+B u_{k+1}+w_k .
 \]
-$w_k$ の平均をゼロとし，ばらつきを表す共分散行列を $Q_k$ と呼ぶ．
+
+\stephead{二つのずれのばらつきを共分散行列で表す}
+前ページでは $v$ から平均を引き，二乗して平均を取ると分散 $R$ が得られた．$w_k$ では各成分から平均を引き，
+二乗に加えて成分どうしの積も平均する．$\mu_k=\mathbb E[w_k]$ とおくと，共分散行列 $Q_k$ の定義は
 \[
- Q_k=\mathbb E[w_k w_k\T]
- =\mathbb E\left[\begin{pmatrix}w_\alpha\\w_b\end{pmatrix}
-                  \begin{pmatrix}w_\alpha&w_b\end{pmatrix}\right]
+ Q_k=\mathbb E\bigl[(w_k-\mu_k)(w_k-\mu_k)\T\bigr].
+\]
+ここで，予測に加わるずれに偏りがないと仮定する．$\mu_k=\bm 0$ を代入すると，
+\begin{align*}
+ Q_k&=\mathbb E\bigl[(w_k-\bm 0)(w_k-\bm 0)\T\bigr]
+     =\mathbb E[w_k w_k\T]\\
+ &=\mathbb E\left[\begin{pmatrix}w_\alpha\\w_b\end{pmatrix}
+                  \begin{pmatrix}w_\alpha&w_b\end{pmatrix}\right]\\
+ &=\mathbb E\left[\begin{pmatrix}
+ w_\alpha^2&w_\alpha w_b\\w_b w_\alpha&w_b^2
+ \end{pmatrix}\right]
  =\begin{pmatrix}
  \mathbb E[w_\alpha^2]&\mathbb E[w_\alpha w_b]\\
  \mathbb E[w_b w_\alpha]&\mathbb E[w_b^2]
  \end{pmatrix}.
-\]
-対角成分は各成分の分散，非対角成分は二つのずれが一緒に動く傾向を表す．
-右下には，この一区間でバイアスがどれだけ変動するかが表れる．
+\end{align*}
+対角成分は各成分の分散である．例えば，バイアスの変化 $w_b$ が $+c$ と $-c$ を半々に取ると，
+平均はゼロでも右下の $\mathbb E[w_b^2]$ は $c^2$ になる．
+非対角成分は二つのずれの共分散である．各成分の平均がゼロでも，共分散がゼロになるとは限らない．
+共分散がゼロのとき，$w_\alpha$ と $w_b$ は「無相関」であるという．
 
 \topic{一軸の例から一般の線形モデルへ}
 状態を $n$ 成分，観測を $m$ 成分へ増やしても，「前の状態と入力から次の状態を作る」
