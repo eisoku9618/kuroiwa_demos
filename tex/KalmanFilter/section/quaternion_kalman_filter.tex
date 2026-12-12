@@ -24,7 +24,8 @@ $p=p^A$ と略記する．最初の積のスカラー部を $s$，ベクトル�
 次の積 $(s,a)\otimes(q_0,-\bm r)$ のスカラー部は，$\bm r\times p$ が $\bm r$ と
 直交するために消える．
 \[
- sq_0+a\T\bm r=-q_0\bm r\T p+q_0p\T\bm r+(\bm r\times p)\T\bm r=0 .
+ sq_0+a\T\bm r=\underbrace{-q_0\bm r\T p+q_0p\T\bm r}_{0}
+             +\underbrace{(\bm r\times p)\T\bm r}_{0}=0 .
 \]
 ベクトル部には次の項が残る．
 \begin{align*}
@@ -224,8 +225,9 @@ $I_j$ を $j$ 次の単位行列とする．姿勢とバイアスへの入力を
 \end{align*}
 同じく独立性を使えば，右上と左下はゼロになる．右下には $\eta_b$ の分散が残る．
 \begin{align*}
- \mathbb E[\xi\eta_b\T]&=\mathbb E[\eta_q\eta_b\T]-D\mathbb E[n_g\eta_b\T]=0,\\
- \mathbb E[\eta_b\xi\T]&=\mathbb E[\xi\eta_b\T]\T=0,\qquad
+ \mathbb E[\xi\eta_b\T]&=\underbrace{\mathbb E[\eta_q\eta_b\T]}_0
+                         -D\underbrace{\mathbb E[n_g\eta_b\T]}_0=0,\\
+ \mathbb E[\eta_b\xi\T]&=\underbrace{\mathbb E[\xi\eta_b\T]\T}_0=0,\qquad
  \mathbb E[\eta_b\eta_b\T]=Q_b .
 \end{align*}
 この四つの結果を戻し，ジャイロだけに由来する部分を式\eqref{eq:old229}で置き換える．

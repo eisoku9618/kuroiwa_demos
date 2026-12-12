@@ -77,7 +77,8 @@ $x$ の一つ目の成分 $\alpha$ と一致する．二つ目の成分 $b$ は�
 毎回同じ角度を測っても，測定値は少しずつ違う．平均を取る操作を $\mathbb E$ と書く．
 雑音の平均がゼロなら，誤差の二乗の平均が分散になる．これを観測雑音の分散 $R$ と書く．
 \[
- R=\mathbb E[(v-\mathbb E[v])^2]=\mathbb E[v^2]=\mathbb E[(z-\alpha)^2].
+ R=\mathbb E\bigl[(v-\underbrace{\mathbb E[v]}_{0})^2\bigr]
+   =\mathbb E[v^2]=\mathbb E[(z-\alpha)^2].
 \]
 例えば真の角度が $10^\circ$ で，$8^\circ$ と $12^\circ$ が半分ずつ出るなら，
 \[
@@ -223,7 +224,7 @@ $P_k^+$ は時刻 $k$ までに残っている推定誤差の共分散である�
     +F_k\underbrace{\mathbb E[e w_k\T]}_{0}
     +\underbrace{\mathbb E[w_ke\T]}_{0}F_k\T+\mathbb E[w_kw_k\T] .
 \end{align*}
-前回までの誤差と新しい雑音が独立なので，交差項はゼロになる．したがって，
+前回までの誤差と新しい雑音は独立で，ともに平均ゼロなので，交差項はゼロになる．したがって，
 \begin{equation}\label{eq:predict}
   \boxed{\hat x_{k+1}^-=F_k\hat x_k^+ + B_k u_{k+1},\qquad
          P_{k+1}^-= F_k P_k^+ F_k\T + Q_k .}
@@ -235,27 +236,60 @@ $P_k^+$ は時刻 $k$ までに残っている推定誤差の共分散である�
 \[
  y=z-H\hat x^-=(Hx+v)-H\hat x^-=H(x-\hat x^-)+v=He^-+v .
 \]
-同様に，今回の観測雑音 $v$ は $e^-$ と無相関だから，
+予測誤差 $e^-$ と今回の観測雑音 $v$ は，ともに平均ゼロで無相関だから，
 \begin{align*}
  S&=\mathbb E[yy\T]=\mathbb E[(He^-+v)((e^-)\T H\T+v\T)]\\
- &= H P^- H\T+H\mathbb E[e^-v\T]+\mathbb E[v(e^-)\T]H\T+R\\
+ &= H P^- H\T+H\underbrace{\mathbb E[e^-v\T]}_{0}
+   +\underbrace{\mathbb E[v(e^-)\T]}_{0}H\T+R\\
  &= H P^- H\T+R,\\
- \mathbb E[e^-y\T]&=\mathbb E[e^-(e^-)\T]H\T+\mathbb E[e^-v\T]=P^-H\T .
+ \mathbb E[e^-y\T]&=\mathbb E[e^-(e^-)\T]H\T+\underbrace{\mathbb E[e^-v\T]}_{0}=P^-H\T .
 \end{align*}
 \note{次に使う二つの量}{$S$ は差のばらつき，$P^-H\T$ は状態の誤差と差の相互共分散を表す．
 以降は $R$ を正定値とする．このとき $S$ も正定値で逆行列が存在する．}
 
 \topic{カルマンゲインを平方完成で求める}\label{sec:gain}
+\stephead{予測から観測へ，どこまで動かすか}
+角度を直接観測する一次元の例（$H=1$）で，予測 $10^\circ$ に観測 $15^\circ$ との差の $K$ 倍を足す．
+\[
+ \hat x^+=\hat x^-+K(z-\hat x^-)=10^\circ+K\times 5^\circ .
+\]
+{\centering
+\begin{tikzpicture}[x=1cm,y=.92cm,font=\small]
+  \fill[mist,rounded corners=4pt] (-3.55,-.42) rectangle (12.35,.42);
+  \node[anchor=west,slate] at (-3.35,1.50) {ゲイン};
+  \node[ink] at (0,1.50) {予測 $10^\circ$};
+  \node[rust] at (8,1.50) {観測 $15^\circ$};
+  \node[anchor=west,slate] at (9.35,1.50) {更新後の角度};
+  \foreach \row/\gain/\pos/\shade/\angle/\how in {
+      .93/0/0/ink/10/予測のまま,
+      0/0.2/1/sea/11/差の $2$ 割を足す,
+      -.93/1/5/rust/15/観測をそのまま使う}{
+    \begin{scope}[shift={(0,\row)}]
+      \node[anchor=west,\shade] at (-3.35,0) {$K=\gain$};
+      \draw[slate!50] (0,0)--(8,0);
+      \foreach \i in {0,...,5} \draw[slate!70] (1.6*\i,-.08)--(1.6*\i,.08);
+      \ifnum\pos>0
+        \draw[\shade,line width=1.7pt] (0,0)--(1.6*\pos,0);
+      \fi
+      \fill[\shade] (1.6*\pos,0) circle (3.5pt);
+      \node[anchor=west,\shade] at (8.35,0) {$\angle^\circ$};
+      \node[anchor=west] at (9.45,0) {\how};
+    \end{scope}
+  }
+\end{tikzpicture}\par}
+$0<K<1$ なら推定値は予測と観測の間に来る．更新後の誤差分散を最小にする $K$ を求めよう．
+
 \stephead{更新後の誤差を求める}
-差 $y$ のうちどれだけを推定値に反映するかを，$n\times m$ 行列 $K$ で決める．
+一般の線形モデルに戻る．差 $y$ を推定値の補正量に変える $K$ は $n\times m$ 行列になる．
 \begin{align*}
  \hat x^+&=\hat x^-+Ky,\\
  e^+&=x-(\hat x^-+Ky)=e^- -K(He^-+v)=(I-KH)e^- -Kv .
 \end{align*}
-$M=I-KH$ と置き，$e^-$ と $v$ の交差項が消えることを使う．
+$M=I-KH$ と置く．前ページと同じく $e^-$ と $v$ は平均ゼロで無相関だから，
 \begin{align*}
  P^+(K)&=\mathbb E[(Me^- -Kv)((e^-)\T M\T-v\T K\T)]\\
- &=MP^-M\T-M\mathbb E[e^-v\T]K\T-K\mathbb E[v(e^-)\T]M\T+KRK\T .
+ &=MP^-M\T-M\underbrace{\mathbb E[e^-v\T]}_{0}K\T
+    -K\underbrace{\mathbb E[v(e^-)\T]}_{0}M\T+KRK\T .
 \end{align*}
 $M$ を戻すと，任意のゲインで成り立つ Joseph 形式を得る．
 \begin{equation}\label{eq:joseph}
@@ -279,8 +313,7 @@ $(K-K_\star)S(K-K_\star)\T$ の交差項は $-KSK_\star\T-K_\star SK\T$ とな�
 \end{align*}
 任意の方向 $a$ について $r=(K-K_\star)\T a$ と置くと，
 $a\T(P^+(K)-P^+(K_\star))a=r\T Sr\ge0$．
-ここで $a\T P^+a$ は誤差を $a$ の方向に射影した量 $a\T e^+$ の分散である．
-したがって $K=K_\star$ がすべての方向で誤差分散を最小にする．
+$a\T P^+a$ は誤差の射影 $a\T e^+$ の分散だから，$K=K_\star$ は全方向で誤差分散を最小にする．
 \begin{equation}\label{eq:gain}
  \boxed{K=P^-H\T S^{-1},\quad \hat x^+=\hat x^-+Ky,\quad P^+=P^- - KSK\T .}
 \end{equation}
@@ -309,7 +342,7 @@ $P^->0$ のとき，分子と分母を $P^-R$ で割ると，分散の逆数が�
  \frac{1}{P^+}=\frac{1}{P^-}+\frac{1}{R}.
 \]
 
-\stephead{数値で確かめる}
+\stephead{なぜ冒頭の例では差の 2 割だけ動かすのか}
 予測が $10^\circ$，観測が $15^\circ$，それぞれの標準偏差が $2^\circ$ と $4^\circ$ なら，
 分散は $4$ と $16$（度の二乗）である．
 \[
@@ -317,15 +350,25 @@ $P^->0$ のとき，分子と分母を $P^-R$ で割ると，分散の逆数が�
  \hat x^+=10^\circ+0.2(15^\circ-10^\circ)=11^\circ,\quad
  P^+=\frac{4\times16}{20}=3.2\ \mathrm{deg}^2 .
 \]
-\begin{center}
-\begin{tikzpicture}[x=2.3cm]
-  \draw[slate!60] (-.4,0)--(5.4,0);
-  \foreach \x in {0,...,5} \draw[slate] (\x,.07)--(\x,-.07);
-  \draw[sea,line width=2pt,-{Stealth}] (0,0)--(1,0);
-  \fill[ink] (0,0) circle (2.4pt) node[below=5pt]{予測 $10^\circ$};
-  \fill[sea] (1,0) circle (2.4pt) node[above=5pt]{更新後 $11^\circ$};
-  \fill[rust] (5,0) circle (2.4pt) node[below=5pt]{観測 $15^\circ$};
+前ページの三つのゲインを比べよう．式\eqref{eq:joseph}に $H=1$，$P^-=4$，$R=16$ を代入すると，
+\[
+ P^+(K)=4(1-K)^2+16K^2=20K^2-8K+4=20(K-0.2)^2+3.2 .
+\]
+{\centering
+\begin{tikzpicture}[x=11cm,y=.16cm,font=\small]
+  \draw[slate,->] (0,0)--(1.06,0) node[right]{ゲイン $K$};
+  \draw[slate,->] (0,0)--(0,18);
+  \node[anchor=west,slate] at (.02,16) {更新後の誤差分散 $P^+(K)$ [$\mathrm{deg}^2$]};
+  \foreach \gain/\var/\shade in {0/4/ink,.2/3.2/sea,1/16/rust}{
+    \draw[\shade,densely dashed] (\gain,0)--(\gain,\var);
+    \node[below,\shade] at (\gain,0) {$\pgfmathprintnumber{\gain}$};
+  }
+  \draw[sea,line width=1.3pt,domain=0:1,samples=61] plot (\x,{20*(\x-.2)^2+3.2});
+  \fill[ink] (0,4) circle (3pt) node[left=3pt]{予測のみ $4$};
+  \fill[rust] (1,16) circle (3pt) node[left=4pt]{観測のみ $16$};
+  \draw[sea] (.2,3.2)--(.25,8.6)--(.29,8.6) node[right]{最小 $3.2$};
+  \fill[sea] (.2,3.2) circle (3pt);
 \end{tikzpicture}
-\end{center}
+\par}
 \note{分散で重みが変わる}{観測の分散 $R$ が大きいほど予測を残す．
 逆に予測の分散 $P^-$ が大きいほど，観測に近づける．}
