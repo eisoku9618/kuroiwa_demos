@@ -1,4 +1,4 @@
-name: Kalman filter PDF
+name: Kalman filter documents
 
 on:
   push:
@@ -19,28 +19,81 @@ permissions:
   contents: read
 
 jobs:
-  pdf:
+  build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CI_DIR: tex/KalmanFilter/ci
+      PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install XeLaTeX, Japanese fonts and NumPy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test notation checks and translation safeguards
+        run: |
+          python -m pip install lxml==6.0.2 playwright==1.56.0
+          python -m unittest discover -s "$CI_DIR"
+      - name: Check progressive disclosure and first uses
+        env:
+          KALMAN_OPENAI_API_KEY: ${{ github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && secrets.KALMAN_OPENAI_API_KEY || '' }}
+          KALMAN_MODEL: ${{ vars.KALMAN_MODEL }}
+        run: python "$CI_DIR/review.py" "$RUNNER_TEMP/review.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kalman-review
+          path: ${{ runner.temp }}/review.txt
+          if-no-files-found: error
+      - name: Install publishing tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             texlive-xetex texlive-lang-japanese texlive-lang-chinese \
-            texlive-latex-extra texlive-fonts-recommended python3-numpy
+            texlive-latex-extra texlive-fonts-recommended python3-numpy \
+            preview-latex-style pandoc poppler-utils fonts-noto-cjk
+          npm install --prefix "$RUNNER_TEMP/math" --ignore-scripts --no-audit --no-fund katex@0.16.33
       - name: Check the derivation
         run: /usr/bin/python3 tex/KalmanFilter/codes/check_derivation.py
       - name: Build kf.pdf
         run: |
           make -C tex KalmanFilter/kf.tex
+          test -s tex/KalmanFilter/.tmp/kf.log
           if grep -E 'Overfull|Missing character|undefined references|multiply defined' tex/KalmanFilter/.tmp/kf.log; then
             exit 1
           fi
+      - name: Build and check HTML, optionally translate on the default branch
+        env:
+          NODE_PATH: ${{ runner.temp }}/math/node_modules
+          KALMAN_OPENAI_API_KEY: ${{ github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && secrets.KALMAN_OPENAI_API_KEY || '' }}
+          KALMAN_MODEL: ${{ vars.KALMAN_MODEL }}
+        run: |
+          python "$CI_DIR/publish.py" "$RUNNER_TEMP/site"
+          ls "$RUNNER_TEMP/site"/*.pdf | xargs -n1 basename >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: kalman-filter
-          path: tex/KalmanFilter/kf.pdf
+          path: ${{ runner.temp }}/site/
           if-no-files-found: error
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        with:
+          path: ${{ runner.temp }}/site/
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: kalman-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
