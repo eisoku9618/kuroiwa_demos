@@ -299,6 +299,7 @@ Fusion\hyperlink{ref-fusion}{[4]}は，方向フィードバックに観測の�
 \subsection{MEKF：どの方向の予測がどれだけ不確かか}
 MEKF\hyperlink{ref-mekf}{[6]}\hyperlink{ref-sola}{[7]}では，回転の公称値を四元数で，その周囲の誤差を三次元ベクトルで持つ．姿勢誤差とバイアス誤差の相互共分散があるため，傾斜を測ることでバイアスも修正できる．欠測中に成長した不確かさは，観測再開時のゲインに反映される．数式は後節で導く．
 
+\input{observer_equivalence.tex}
 \input{tuning.tex}
 \input{model.tex}
 \section{起動時に決められる量}
