@@ -32,3 +32,9 @@ paired_motion.py は各200 Hz標本での回転・比力の真値から、固定
 追加の `MEKF gated` は物理単位で校正した共分散からNISを計算し、自由度2のカイ二乗分布の99%点で棄却する。CIは `--seeds 10 --seed-start 10` を用い、`quaternion-audit` アーティファクトに図とCSVを保存する。初期方位が既知の合成試験であり、実機での再捕捉性能を保証するものではない。
 
 追加条件 `residual10` は並進加速度の10%を残す簡易補償誤差、`norm_preserving` は見掛けの鉛直を6秒間で5度傾ける持続外乱。`MEKF soft` はNISに応じて観測分散を拡大する試作であり、硬い棄却とは異なる。`recovery` 区間は後者では外乱持続中なので回復を意味しない。
+
+## 外乱判定を揃えた比較
+
+    python tex/RobotAttitude/code/fair_benchmark.py --output /tmp/fair-benchmark --seeds 3 --seed-start 20
+
+全6軸方式の個別機能ありと共通観測マスク（ジャイロ単独予測に対し1/3/10度）を比較する。共通条件ではFusion固有の角度棄却とMEKFのNISを併用しない。VQFのバイアス推定あり（0.5秒と3秒）、Fusionのバイアス補償、Madgwickの既定ゲイン、ジャイロのみを別方式として記録する。60秒のドリフトと初期姿勢誤差あり/なしの試験も加える。独立した乱数種20～22を使用する予備試験で、閾値は調整せず全条件を表示する。出力はfair_scores.csvと四元数測地距離のRMSE比較図、CIのfair-benchmarkアーティファクト。nativeは個別の棄却・設定を許す条件であって全方式の公式既定値を意味しない。共通マスクの採用率は外部判定のみの値である。
