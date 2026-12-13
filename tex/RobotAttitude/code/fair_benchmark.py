@@ -55,7 +55,7 @@ def common_mask(gyro_q, force, angle_deg):
 
 def dataset(seed, scenario):
     """Independent evaluation trajectories; all estimators get identical samples."""
-    if scenario == "long_drift":
+    if scenario in ("long_drift", "long_initial_error"):
         t = np.arange(0, 62, DT)
         rng = np.random.default_rng(seed)
         age = np.maximum(t - 2, 0)
@@ -76,7 +76,8 @@ def dataset(seed, scenario):
         force = Rotation.from_quat(truth, scalar_first=True).inv().apply(a + UP)
         force += rng.normal(0, 0.004, omega.shape)
         # Non-oracle initialization error tests failure/reacquisition of the mask.
-        initial = Rotation.from_rotvec(np.deg2rad([4, 0, 0]))
+        initial = (Rotation.from_rotvec(np.deg2rad([4, 0, 0]))
+                   if scenario == "long_initial_error" else Rotation.identity())
         return t, truth, gyro, force, initial
 
     singular = scenario == "singularity"
@@ -94,7 +95,7 @@ def dataset(seed, scenario):
     return TIME, truth, gyro, force, initial
 
 
-def estimate(name, gyro, force, weights, initial, shared):
+def estimate(name, gyro, force, weights, initial, shared, initial_sigma):
     kw = dict(initial=initial, return_quaternion=True)
     if name == "Gyro only":
         return gyro_reference(gyro, initial)
@@ -112,7 +113,8 @@ def estimate(name, gyro, force, weights, initial, shared):
                               shared_gate=shared, **kw)
     if name.startswith("MEKF"):
         return replay("MEKF", gyro, force, weights, calibrated=True,
-                      gate_threshold=9.21034 if name == "MEKF NIS" else None, **kw)
+                      gate_threshold=9.21034 if name == "MEKF NIS" else None,
+                      initial_sigma=initial_sigma, **kw)
     return replay(name, gyro, force, weights, **kw)
 
 
@@ -121,7 +123,7 @@ def run(output, seeds, seed_start):
     rows = []
     # Separate short and long test conditions; no tuning on these seeds.
     for scenario in ("rotation", "translation", "singularity", "residual10",
-                     "norm_preserving", "long_drift"):
+                     "norm_preserving", "long_drift", "long_initial_error"):
         for mode in MODES:
             # Threshold sweep is an ablation, NOT a selection of the best result.
             angle = None if mode == "native" else float(mode.split("-")[1][:-3])
@@ -136,13 +138,14 @@ def run(output, seeds, seed_start):
                 weights = common_mask(gyro_q, force, angle) if shared else np.ones(len(force))
                 mask_rates.append(weights[WINDOW:].mean())
                 masks = {"all": np.ones(len(t), dtype=bool),
-                         "early": t < (20 if scenario == "long_drift" else 8),
-                         "late": t >= (40 if scenario == "long_drift" else 8)}
+                         "early": t < (20 if scenario.startswith("long_") else 8),
+                         "late": t >= (40 if scenario.startswith("long_") else 8)}
                 for name in METHODS:
                     # NIS is a separate native gate, never stack it in the common-mask experiment.
                     if shared and name == "MEKF NIS":
                         continue
-                    est = continuous(estimate(name, gyro, force, weights, initial, shared))
+                    initial_sigma = np.deg2rad(5) if scenario == "long_initial_error" else 1e-6
+                    est = continuous(estimate(name, gyro, force, weights, initial, shared, initial_sigma))
                     tilt, full = errors(ref, est)
                     assert np.isfinite(full).all()
                     for segment, mask in masks.items():
@@ -158,7 +161,7 @@ def run(output, seeds, seed_start):
         writer.writerow(["scenario", "mode", "method", "segment", "tilt_rmse_deg",
                          "so3_rmse_deg", "external_acceptance_fraction"])
         writer.writerows(rows)
-    for scenario in ("translation", "singularity", "long_drift"):
+    for scenario in ("translation", "singularity", "long_drift", "long_initial_error"):
         fig, axes = plt.subplots(1, 2, figsize=(12, 5), sharey=True)
         for ax, mode in zip(axes, ("native", "common-3deg")):
             data = [r for r in rows if r[0] == scenario and r[1] == mode and r[3] == "all"]
