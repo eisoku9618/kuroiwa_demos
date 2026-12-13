@@ -18,17 +18,27 @@ def cross_matrix(v):
     return np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
 
 
-def replay(method, gyro, force, weights):
-    attitude = INITIAL
+def replay(method, gyro, force, weights, *, initial=INITIAL, return_quaternion=False, calibrated=False):
+    attitude = initial
     bias = gyro[:WINDOW].mean(axis=0)
     # Continuous design r=1, kp=2, ki=1: local steady tilt/bias covariance.
     cov = np.kron([[2.0, -1.0], [-1.0, 2.0]], EYE)
     noise = np.diag([2.0, 2.0, 2.0, 1.0, 1.0, 1.0])
+    measurement_intensity = 1.0
+    if calibrated:
+        sigma_g, sigma_a, sigma_b_rw = 0.002, 0.004, 0.0005
+        qg = sigma_g**2 * DT
+        qb = sigma_b_rw**2
+        measurement_intensity = sigma_a**2 * DT
+        noise = np.diag([qg] * 3 + [qb] * 3)
+        # Known initial attitude and uncertainty of the static bias average.
+        bias_var = sigma_g**2 / WINDOW + qb * DT * (WINDOW + 1) * (2 * WINDOW + 1) / (6 * WINDOW)
+        cov = np.diag([1e-12] * 3 + [bias_var] * 3)
     estimates = []
     for k in range(WINDOW, len(gyro)):
         h = attitude.inv().apply(UP)
         m = force[k] / np.linalg.norm(force[k])
-        estimates.append(h)
+        estimates.append(attitude.as_quat(scalar_first=True) if return_quaternion else h)
         correction = np.zeros(3)
         if method == "MEKF":
             # Orthonormal tangent basis chosen away from the parallel axis.
@@ -36,7 +46,7 @@ def replay(method, gyro, force, weights):
             e /= np.linalg.norm(e)
             basis = np.array([e, np.cross(h, e)])
             H = np.column_stack([basis @ cross_matrix(h), np.zeros((2, 3))])
-            V = np.eye(2) / (DT * weights[k])
+            V = np.eye(2) * measurement_intensity / (DT * weights[k])
             gain = np.linalg.solve(H @ cov @ H.T + V, H @ cov).T
             dx = gain @ (basis @ (m - h))
             attitude = attitude * Rotation.from_rotvec(dx[:3])
