@@ -1,0 +1,83 @@
+\subsection{第二の発見：四元数を足すAEKFと，回転を掛けるMEKF}
+\label{sec:aekf-mekf}
+前編の \href{https://github.com/eisoku9618/kuroiwa_demos/blob/master/tex/KalmanFilter/kf.tex}{kf.tex（カルマンフィルタ）} では，姿勢を四元数で表し，ジャイロバイアスと一緒に拡張カルマンフィルタで推定した．本稿も姿勢を四元数で保持する．では何が新しいのか．\textbf{前編は四元数の4成分に誤差を足す加法型EKF（AEKF），本稿は3成分の局所回転誤差を四元数として掛ける乗法型EKF（MEKF）である．} どちらもEuler角を状態にしないので，ピッチ90度の表現上の特異点を避けられる．違うのは公称姿勢の表現ではなく，誤差を表す座標と更新の仕方である．
+
+\paragraph{なぜ四元数の4成分ではなく，3成分の回転誤差か}
+単位四元数 $q=(q_0,\mathbf q_v)$ は4成分を持つが，$\|q\|=1$ という制約がある．自由度は3である．例えば公称姿勢 $\hat q=(1,0,0,0)^\mathsf T$ に $(0.01,0,0,0)^\mathsf T$ を足しても，正規化すると姿勢はまったく変わらない．四元数の長さ方向の変化は物理的な回転ではない．この余分な方向を誤差状態に含めるか，初めから除くかが二方式の違いである．
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,blk/.style={draw,rounded corners,align=center,text width=5.4cm,minimum height=1cm,fill=blue!5},cov/.style={blk,fill=orange!10}]
+\node[font=\bfseries] at (0,1) {AEKF（前編）};
+\node[font=\bfseries] at (6.8,1) {MEKF（本稿）};
+\node[blk] (a) at (0,0) {公称値：四元数とバイアス\\$(\hat q,\hat b)$};
+\node[blk] (m) at (6.8,0) {公称値：四元数とバイアス\\$(\hat q,\hat b)$};
+\node[cov] (ap) at (0,-1.6) {誤差：四元数の差とバイアスの差\\$(\Delta q,\delta b)$，$P_A$: $7\times7$};
+\node[cov] (mp) at (6.8,-1.6) {誤差：局所回転とバイアスの差\\$(\delta\theta,\delta b)$，$P_M$: $6\times6$};
+\node[blk] (ac) at (0,-3.2) {カルマンゲインで4成分を補正\\$\Delta q=K_q\nu$};
+\node[blk] (mc) at (6.8,-3.2) {カルマンゲインで3成分を補正\\$d=K_\theta\nu$};
+\node[blk] (au) at (0,-4.8) {足して正規化\\$\hat q^+=N(\hat q^-+\Delta q)$};
+\node[blk] (mu) at (6.8,-4.8) {微小回転を合成\\$\hat q^+=\hat q^-\otimes\operatorname{Exp}_q(d)$};
+\node[cov] (ar) at (0,-6.4) {正規化のヤコビアンで\\共分散を変換};
+\node[cov] (mr) at (6.8,-6.4) {誤差座標をリセットし\\共分散を変換};
+\foreach \x/\y in {a/ap,ap/ac,ac/au,au/ar,m/mp,mp/mc,mc/mu,mu/mr}{\draw[->] (\x)--(\y);}
+\end{tikzpicture}
+\caption{AEKFとMEKFの処理の対比．公称値と出力は同じであり，誤差を表す座標とその注入が異なる．両方式ともバイアス補正は加算する．}
+\end{figure}
+
+\paragraph{前編AEKF：四元数成分の加算と正規化}
+前編の四元数KFでは $q=\hat q+\Delta q$，$b=\hat b+\delta b$ と置き，$\Delta q\in\mathbb R^4$ を含む7成分の誤差共分散を扱う．観測残差を $\nu$ とし，カルマンゲインの姿勢・バイアス部分を $K_q,K_b$ とすれば，
+\[
+ \bar q^+=\hat q^-+K_q\nu,\qquad
+ \hat q^+=N(\bar q^+),\qquad
+ \hat b^+=\hat b^-+K_b\nu,\qquad N(r)=r/\|r\|.
+\]
+足し算では四元数の長さが1とは限らないため，正規化が必要である．前編は姿勢だけでなく共分散も正規化の微分
+\[
+ J_N(r)=\frac{I_4-N(r)N(r)^\mathsf T}{\|r\|}
+\]
+で変換している．$J_N(r)r=0$ なので，長さ方向の誤差を取り除く．正規化直後の共分散は理論上ランク6以下となる．これは7個の物理的自由度があるという意味ではない．
+
+\paragraph{MEKF：局所回転誤差の乗法注入}
+本稿では $q=\hat q\otimes\operatorname{Exp}_q(\delta\theta)$ と置く．$\delta\theta\in\mathbb R^3$ は公称姿勢から真の姿勢への右乗法の回転ベクトルである．共分散は姿勢3成分とバイアス3成分の計6成分で持つ．
+\[
+ d=K_\theta\nu,\qquad
+ \hat q^+=\hat q^-\otimes\operatorname{Exp}_q(d),\qquad
+ \hat b^+=\hat b^-+K_b\nu .
+\]
+指数写像は単位四元数を返すので，回転の合成だけで単位長が保たれる（浮動小数点誤差の補正として正規化することはある）．修正後は新しい公称姿勢を基準とする局所誤差に置き直し，リセットのヤコビアンで共分散を変換する．これは真の誤差がゼロになったという意味ではなく，推定した誤差を公称値に移したという意味である．
+
+\paragraph{実は小さい誤差では同じ回転を表せる}
+$\hat q=(\hat q_0,\hat{\mathbf q}_v)$ と書く．前編の四元数運動学の行列
+\[
+ G(\hat q)=\begin{pmatrix}
+ -\hat{\mathbf q}_v^\mathsf T\\
+ \hat q_0I_3+[\hat{\mathbf q}_v]_\times
+ \end{pmatrix}
+\]
+を用いると，$\operatorname{Exp}_q(\delta\theta)\simeq(1,\delta\theta/2)$ なので，
+\[
+ q=\hat q\otimes\operatorname{Exp}_q(\delta\theta)
+ \simeq\hat q+\tfrac12G(\hat q)\delta\theta .
+\]
+すなわち $\Delta q\simeq\tfrac12G(\hat q)\delta\theta$ であり，単位四元数では $G^\mathsf T G=I_3$，$\hat q^\mathsf T G=0$ となる．この3方向が単位四元数の接空間を張る．したがって同じ物理的な不確かさを表すなら，
+\[
+ T=\operatorname{diag}\bigl(\tfrac12G(\hat q),I_3\bigr),\qquad
+ P_A\simeq T P_M T^\mathsf T .
+\]
+AEKFの共分散はMEKFの局所共分散を四元数の4成分へ写したものと理解できる．同じ公称予測，観測モデル，雑音モデル，初期共分散をこの対応で揃えれば，一次近似で同じ補正を表せる．有限の回転では加算後の正規化と指数写像は厳密には異なる．
+
+\begin{table}[H]\centering\small
+\begin{tabular}{p{.23\linewidth}p{.30\linewidth}p{.33\linewidth}}
+\hline
+& AEKF（前編） & MEKF（本稿）\\\hline
+公称姿勢 & 単位四元数 & 単位四元数\\
+誤差 & 四元数の成分差4個 & 局所回転ベクトル3個\\
+姿勢・バイアス共分散 & $7\times7$（正規化後ランク6以下） & $6\times6$\\
+姿勢修正 & 足し算と正規化 & 回転の掛け算\\
+共分散修正 & 正規化の微分 & 局所誤差のリセット\\
+RPY特異点 & なし & なし\\\hline
+\end{tabular}
+\caption{AEKFとMEKFはどちらも四元数を使うEKFであり，回転の誤差座標が異なる．}
+\end{table}
+なお前編ではジャイロ積分のEuler近似，生の加速度3成分による観測，バイアスの減衰係数 $\rho$ を使う．本稿は指数写像，正規化した方向の接平面2成分，バイアスのランダムウォークを使う．これらはAEKFとMEKFの本質的な定義の差ではなく，独立した実装・モデル選択である．本稿では両方式の性能を条件を揃えて実験比較していないので，MEKFが常に高精度とは結論しない．次節では乗法型の誤差状態を用いて，共分散と補正量を具体的に計算する．
+
