@@ -3,19 +3,16 @@
 import imufusion
 import numpy as np
 from ahrs.filters import Madgwick
-from vqf import VQF
+from paired_motion import INITIAL
 from scipy.spatial.transform import Rotation
-
-from sequence import DT, TIME, UP, WINDOW
+from sequence import DT, UP, WINDOW
+from vqf import VQF
 
 LIBRARY_METHODS = ("Madgwick", "Fusion", "VQF")
 
 
 def replay_library(method, gyro, force):
-    x, y, z = force[:WINDOW].mean(axis=0)
-    q = Rotation.from_euler(
-        "ZYX", [0, np.arctan2(-x, np.hypot(y, z)), np.arctan2(y, z)]
-    ).as_quat(scalar_first=True)
+    q = INITIAL.as_quat(scalar_first=True)
     bias = gyro[:WINDOW].mean(axis=0)
     if method == "Madgwick":
         estimator = Madgwick(frequency=1 / DT, gain=0.05)
@@ -44,8 +41,7 @@ def replay_library(method, gyro, force):
     for k in range(WINDOW, len(gyro)):
         estimates.append(Rotation.from_quat(q, scalar_first=True).inv().apply(UP))
         omega = gyro[k] - bias
-        valid = not 7 <= TIME[k] < 8.1
-        acc = force[k] if valid else np.zeros(3)
+        acc = force[k]
         if method == "Madgwick":
             q = estimator.updateIMU(q, gyr=omega, acc=acc)
         elif method == "Fusion":
@@ -53,7 +49,6 @@ def replay_library(method, gyro, force):
             q = estimator.get_quaternion()
         else:
             estimator.updateGyr(omega)
-            if valid:
-                estimator.updateAcc(acc * 9.80665)
+            estimator.updateAcc(acc * 9.80665)
             q = estimator.getQuat6D()
     return np.array(estimates)

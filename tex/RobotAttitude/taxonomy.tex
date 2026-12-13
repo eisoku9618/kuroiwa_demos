@@ -1,4 +1,4 @@
-同じIMUを横向きに短く揺らすと，加速度から求めた鉛直が傾く．その一標本を姿勢にどれだけ反映するか．図2は六方式を，補正を考えるときの三つの入口から整理したものである．
+同じIMUを横向きに短く揺らすと，加速度から求めた鉛直が傾く．その一標本を姿勢にどれだけ反映するか．図2は各方式を，補正を考えるときの三つの入口から整理したものである．
 
 \begin{figure}[H]\centering
 \begin{tikzpicture}[font=\small,group/.style={draw,rounded corners,fill=blue!5,align=center,text width=3.6cm,minimum height=1.45cm},example/.style={align=left,text width=6.35cm},common/.style={draw,rounded corners,align=center,fill=black!4,text width=10.2cm,minimum height=.9cm}]
@@ -7,15 +7,15 @@
 \node[group] (b) at (0,-4.0) {\textbf{ずれを戻す}\\予測した姿勢を\\どれだけ観測に近づけるか};
 \node[group] (c) at (0,-6.7) {\textbf{誤差を小さくする}\\何の誤差を，どんな基準で\\小さくするか};
 \node[example] (aa) at (5.55,-1.65) {\textbf{一次相補}：速い回転はジャイロ，ゆっくりした傾斜補正は加速度計．\\\textbf{VQF}：回転を取り除いた座標で，加速度の低周波成分を取り出す．};
-\node[example] (bb) at (5.55,-4.0) {\textbf{Mahony}：方向のずれを角速度に戻し，積分でバイアスも直す．\\\textbf{Fusion}：方向のずれを角速度に戻す．信頼しにくい観測は一時棄却する．\\\textbf{関連：大和らのPLL型 [10]}：加速度・地磁気による観測姿勢とのずれを戻す．};
+\node[example] (bb) at (5.55,-4.0) {\textbf{Mahony}：方向のずれを角速度に戻し，積分でバイアスも直す．\\\textbf{Fusion}：方向のずれを角速度に戻す．信頼しにくい観測は一時棄却する．\\\textbf{大和らのPLL型 [10]}：加速度・地磁気による観測姿勢とのずれを戻す．};
 \node[example] (cc) at (5.55,-6.7) {\textbf{Madgwick}：予測と観測の方向誤差が小さくなる向きへ進む（勾配降下）．\\\textbf{MEKF}：予測と観測の不確かさで重みを決める（局所線形化したカルマン更新）．};
 \coordinate (spine) at (-2.55,0);
 \draw (root.west) -- (spine) -- (spine |- c.west);
 \foreach \n in {a,b,c} \draw[->] (spine |- \n.west) -- (\n.west);
 \foreach \p/\q in {a/aa,b/bb,c/cc} \draw[->] (\p.east)--(\q.west);
-\node[common] at (3.55,-8.4) {\textbf{共通の実装：時間領域で逐次更新}\\今回の六方式は，どれもIMUの標本が届くたびに姿勢を更新する．};
+\node[common] at (3.55,-8.4) {\textbf{共通の実装：時間領域で逐次更新}\\各方式は，どれもIMUの標本が届くたびに姿勢を更新する．};
 \end{tikzpicture}
-\caption{傾斜補正の設計を理解するための三つの見方．大和らのPLL型（文献10）はフィードバックの関連例で，表1の数値比較には含めていない．}
+\caption{傾斜補正の設計を理解するための三つの見方．大和らのPLL型（文献10）は観測姿勢へのフィードバックを用いる．表1の最下段は地磁気を追加した条件である．}
 \end{figure}
 
 \textbf{周波数と時間．}「周波数で分ける」は，どの速さの変化を通すかという設計を表す．例えば一次相補は周波数応答の和が1になるよう設計でき，同じフィルタを時間領域では「前回の推定に誤差の一部を戻す」一行の更新として実装できる（式\eqref{eq:robot-p}，\eqref{eq:robot-transfer}）\hyperlink{ref-cf}{[1]}．VQFでは低域通過に加え，どの座標系で平滑化するかが重要になる\hyperlink{ref-vqf}{[5]}．

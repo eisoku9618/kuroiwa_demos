@@ -1,12 +1,13 @@
-"""Compare six attitude updates with identical IMU samples and missing data."""
+"""Compare six attitude updates on paired trajectories with continuous observations."""
 
 from pathlib import Path
+
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy.spatial.transform import Rotation
-from sequence import DT, TIME, WINDOW, UP, signals
-
 from library_filters import LIBRARY_METHODS, replay_library
+from paired_motion import INITIAL, horizontal_acceleration, replay_pll, simulate
+from scipy.spatial.transform import Rotation
+from sequence import DT, TIME, UP, WINDOW
 
 METHODS = ("Complementary P", "Mahony PI", "MEKF", *LIBRARY_METHODS)
 EYE = np.eye(3)
@@ -18,10 +19,7 @@ def cross_matrix(v):
 
 
 def replay(method, gyro, force):
-    x, y, z = force[:WINDOW].mean(axis=0)
-    attitude = Rotation.from_euler(
-        "ZYX", [0, np.arctan2(-x, np.hypot(y, z)), np.arctan2(y, z)]
-    )
+    attitude = INITIAL
     bias = gyro[:WINDOW].mean(axis=0)
     # Continuous design r=1, kp=2, ki=1: local steady tilt/bias covariance.
     cov = np.kron([[2.0, -1.0], [-1.0, 2.0]], EYE)
@@ -32,28 +30,27 @@ def replay(method, gyro, force):
         m = force[k] / np.linalg.norm(force[k])
         estimates.append(h)
         correction = np.zeros(3)
-        if not 7 <= TIME[k] < 8.1:
-            if method == "MEKF":
-                # Orthonormal tangent basis chosen away from the parallel axis.
-                e = np.cross(h, EYE[np.argmin(abs(h))])
-                e /= np.linalg.norm(e)
-                basis = np.array([e, np.cross(h, e)])
-                H = np.column_stack([basis @ cross_matrix(h), np.zeros((2, 3))])
-                V = np.eye(2) / DT
-                gain = np.linalg.solve(H @ cov @ H.T + V, H @ cov).T
-                dx = gain @ (basis @ (m - h))
-                attitude = attitude * Rotation.from_rotvec(dx[:3])
-                bias = bias + dx[3:]
-                A = np.eye(6) - gain @ H
-                cov = A @ cov @ A.T + gain @ V @ gain.T
-                reset = np.eye(6)
-                reset[:3, :3] -= cross_matrix(dx[:3]) / 2
-                cov = reset @ cov @ reset.T
-            else:
-                residual = np.cross(m, h)
-                correction = 2 * residual
-                if method == "Mahony PI":
-                    bias = bias - DT * residual
+        if method == "MEKF":
+            # Orthonormal tangent basis chosen away from the parallel axis.
+            e = np.cross(h, EYE[np.argmin(abs(h))])
+            e /= np.linalg.norm(e)
+            basis = np.array([e, np.cross(h, e)])
+            H = np.column_stack([basis @ cross_matrix(h), np.zeros((2, 3))])
+            V = np.eye(2) / DT
+            gain = np.linalg.solve(H @ cov @ H.T + V, H @ cov).T
+            dx = gain @ (basis @ (m - h))
+            attitude = attitude * Rotation.from_rotvec(dx[:3])
+            bias = bias + dx[3:]
+            A = np.eye(6) - gain @ H
+            cov = A @ cov @ A.T + gain @ V @ gain.T
+            reset = np.eye(6)
+            reset[:3, :3] -= cross_matrix(dx[:3]) / 2
+            cov = reset @ cov @ reset.T
+        else:
+            residual = np.cross(m, h)
+            correction = 2 * residual
+            if method == "Mahony PI":
+                bias = bias - DT * residual
         omega = gyro[k] - bias
         attitude = attitude * Rotation.from_rotvec(DT * (omega + correction))
         if method == "MEKF":
@@ -66,34 +63,81 @@ def replay(method, gyro, force):
     return np.array(estimates)
 
 
+def roll_pitch(vertical):
+    x, y, z = vertical.T
+    return np.rad2deg([np.arctan2(y, z), np.arctan2(-x, np.hypot(y, z))])
+
+
 def main():
     t = TIME[WINDOW:]
-    periods = [(2, 4), (4, 6), (6, 7), (7, 8.1), (8.1, 12)]
-    scores = {key: [] for key in METHODS}
-    fig, ax = plt.subplots(figsize=(7, 3.5))
+    names = (*METHODS, "PLL (9-axis)")
+    fig, axes = plt.subplots(
+        4, 2, figsize=(9, 8.0), sharex=True, height_ratios=[1, 1, 1, 0.55]
+    )
+    scores = np.zeros((2, len(names), 2))
     for seed in range(10):
-        truth, gyro, force, _ = signals(seed)
-        for name in METHODS:
-            runner = replay_library if name in LIBRARY_METHODS else replay
-            predicted = runner(name, gyro, force)
-            tilt = np.rad2deg(
-                np.arccos(np.clip(np.sum(predicted * truth[WINDOW:], axis=1), -1, 1))
-            )
-            assert np.isfinite(tilt).all()
-            scores[name].append(
-                [np.mean(tilt[(t >= a) & (t < b)] ** 2) for a, b in periods]
-            )
+        truth, gyro, magnetic, base, extra = simulate(seed)
+        reference = truth[WINDOW:]
+        for col, force in enumerate((base, base + extra)):
+            for i, name in enumerate(names):
+                if name == "PLL (9-axis)":
+                    vertical = replay_pll(gyro, force, magnetic)
+                elif name in LIBRARY_METHODS:
+                    vertical = replay_library(name, gyro, force)
+                else:
+                    vertical = replay(name, gyro, force)
+                assert np.allclose(vertical[0], reference[0], atol=1e-7)
+                assert np.allclose(np.linalg.norm(vertical, axis=1), 1, atol=1e-6)
+                err = np.rad2deg(
+                    np.arctan2(
+                        np.linalg.norm(np.cross(vertical, reference), axis=1),
+                        np.sum(vertical * reference, axis=1),
+                    )
+                )
+                scores[col, i] += [
+                    np.mean(err**2),
+                    np.mean(err[(t >= 4) & (t < 8)] ** 2),
+                ]
+                if seed == 0:
+                    for row, curve in enumerate((*roll_pitch(vertical), err)):
+                        axes[row, col].plot(
+                            t,
+                            curve,
+                            label=name,
+                            lw=1.25,
+                            linestyle=("-", "--", ":", "-.", "-", "--", "-.")[i],
+                        )
             if seed == 0:
-                ax.plot(t, tilt, label=name)
-    ax.axvspan(4, 6, alpha=0.1, color="orange", label="horizontal residual")
-    ax.axvspan(7, 8.1, alpha=0.12, color="grey", label="missing update")
-    ax.set(xlabel="Time [s]", ylabel="Tilt error [deg]")
-    ax.legend(ncol=2, fontsize=8)
-    ax.grid(alpha=0.2)
-    fig.tight_layout()
-    fig.savefig(Path(__file__).resolve().parents[1] / "figures/comparison.png", dpi=160)
-    for name, values in scores.items():
-        print(name, np.sqrt(np.mean(values, axis=0)).round(3))
+                for row, curve in enumerate(roll_pitch(reference)):
+                    axes[row, col].plot(t, curve, "k--", label="Truth", lw=1.4)
+    for col, title in enumerate(("Rotation only", "Rotation + translation")):
+        axes[0, col].set_title(title)
+        for row, label in enumerate(("Roll [deg]", "Pitch [deg]", "Tilt error [deg]")):
+            ax = axes[row, col]
+            ax.set_ylabel(label)
+            ax.grid(alpha=0.22)
+            if col == 1:
+                ax.axvspan(4, 8, color="orange", alpha=0.10)
+        ax = axes[3, col]
+        ax.plot(
+            t,
+            horizontal_acceleration(t) if col else np.zeros_like(t),
+            color="black",
+            lw=1.3,
+        )
+        ax.set(ylabel="World ax [g]", xlabel="Time [s]", ylim=(-0.25, 0.25))
+        ax.grid(alpha=0.22)
+    for row in (0, 1):
+        limits = [ax.get_ylim() for ax in axes[row]]
+        for ax in axes[row]:
+            ax.set_ylim(min(lo for lo, hi in limits), max(hi for lo, hi in limits))
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=4, fontsize=9)
+    fig.tight_layout(rect=(0, 0.09, 1, 1))
+    fig.savefig(Path(__file__).resolve().parents[1] / "figures/comparison.png", dpi=180)
+    rmse = np.sqrt(scores / 10)
+    for i, name in enumerate(names):
+        print(name, *rmse[:, i, :].flatten().round(4))
 
 
 if __name__ == "__main__":

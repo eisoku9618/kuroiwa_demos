@@ -1,25 +1,4 @@
-\section{補正の時定数とカルマンゲインの関係}
-\label{sec:gain-equivalence}
-加速度から得た傾斜角を $y$，測定角速度を $\omega_m$ とする．
-まずバイアスが既知の一軸系に絞り，その補正済み角速度を $u_g$ とする．
-推定角 $\hat\theta$ に加速度由来の観測誤差を比例フィードバックすると，
-\begin{equation}\label{eq:robot-p}
- \dot{\hat\theta}=u_g+k(y-\hat\theta),\qquad k=1/\tau
-\end{equation}
-となる．時定数 $\tau$ は観測誤差を修正する速さを表す．
-ゼロ初期値のもとで，ジャイロ積分角 $\theta_g=u_g/s$ を使うと，
-\begin{equation}\label{eq:robot-transfer}
- \hat\theta(s)=\frac{s}{s+k}\theta_g(s)+\frac{k}{s+k}y(s).
-\end{equation}
-二つの伝達関数の和が1であるため，両センサが真の姿勢を正しく表せば，合成出力は真の姿勢に一致する．時定数は姿勢そのものの遅延ではない．
-
-\subsection{一状態の定常カルマンフィルタ}
-独立な連続白色雑音強度 $q_g,r$ を仮定する．$P$ を推定誤差分散とすると，定常Riccati方程式（Kalman・Bucy\hyperlink{ref-kb}{[8]}）は
-\begin{equation}
- 0=q_g-P^2/r,\qquad K=P/r=\sqrt{q_g/r}=1/\tau.
-\end{equation}
-したがって式\eqref{eq:robot-p}と同じゲインを得られる．時定数を指定し，$q_g/r=1/\tau^2$ を逆算できるが，真の雑音強度と異なるなら最小分散の意味での最適性は保証されない．
-
+\section{バイアスを含む設計と外乱応答}
 \subsection{バイアスを含めた二状態系}
 姿勢角とジャイロバイアスを状態とする．$q_b$ はバイアスのランダムウォーク強度とし，観測は角度である．
 \begin{equation}
