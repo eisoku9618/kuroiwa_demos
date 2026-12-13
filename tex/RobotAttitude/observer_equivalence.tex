@@ -16,7 +16,7 @@
 \caption{線形相補と非線形相補の対応．本稿の一次相補は後者の比例型である．}
 \end{table}
 
-Mahonyら\hyperlink{ref-mahony}{[2]}は direct，passive，explicit の三形式を導いた．direct は再構成した観測姿勢で角速度を座標変換するのに対し，passive は現在の推定姿勢を使い，explicit は観測姿勢を組み立てず測定方向の残差から帰還を構成する．本稿で比較した一次相補は explicit の比例経路のみ（$k_I=0$）に相当する．Mahony PIは同じ誤差を積分してバイアスにも帰還する．
+Mahonyら\hyperlink{ref-mahony}{[2]}は direct，passive，explicit の三形式を導いた．direct は再構成した観測姿勢で角速度を座標変換するのに対し，passive は現在の推定姿勢を使い，explicit は観測姿勢を組み立てず測定方向の残差から帰還を構成する．本稿で比較した一次相補は explicit の比例経路のみ（$k_I=0$）に相当する．Mahony PIは同じ誤差を積分してバイアスにも帰還する．ここで explicit（観測姿勢を明示的に再構成せず，方向ベクトルから残差を直接計算する形式）と PI（比例・積分の帰還構造）は別の分類である．後者は一軸の定常カルマンフィルタにも現れる（\ref{sec:mahony-steady-kf}節）．
 
 \subsection{四方式の信号経路を同じ規約で比較する}
 以下では機体から世界への回転を $\hat q$，ジャイロ角速度を $\omega_m$，機体座標での補正ベクトルを $e$ とし，Hamilton積を用いる．原著ごとの四元数の順序・符号をこの規約に直す．共通の姿勢更新は
@@ -231,18 +231,44 @@ $P^-,V$ が正定値のとき微分を零と置けば，
 \caption{最小化と帰還は相反する分類ではない．相補フィルタにも誤差最小化の解釈があり，MEKFにも誤差の帰還経路がある．適応ゲインの相補系では観測の信頼度に応じた重みも使える．}
 \end{table}
 
-\subsection{定常カルマンフィルタはPI相補フィルタになる}
+\subsection{定常カルマンフィルタはMahonyと同じPI相補になるのか}
+\label{sec:mahony-steady-kf}
 一軸線形で，真の姿勢 $\theta$，角速度測定 $\omega_m=\dot\theta+b+n_g$，バイアスのランダムウォーク，角度観測 $y=\theta+n_a$ を考える．連続時間雑音強度を $q_g,q_b,r$ とすると，定常カルマン・ビュシーフィルタのゲインは $K=(k_P,-k_I)^\mathsf T$ と表せる．推定器は
 \[
  \dot{\hat\theta}=\omega_m-\hat b+k_P(y-\hat\theta),\qquad
  \dot{\hat b}=-k_I(y-\hat\theta).
 \]
-これはPI型の相補オブザーバと同じ式である．定常Riccati方程式の解から
+\textbf{これはMahonyのexplicit complementary filterを一軸・小角度で線形化したものと同じ推定式である．} ここでPIとは比例（Proportional）と積分（Integral）の帰還を意味し，MahonyのPIと別の意味ではない．
+実際，観測角と推定角の差を $\varepsilon=y-\hat\theta$ とし，同一の回転軸まわりにだけ姿勢が変わる場合を考える．観測・予測鉛直の外積 $m\times h$ の軸方向成分は $\sin\varepsilon$ になる（軸の符号は $\varepsilon$ と揃える）．従ってMahonyのexplicit PIの一軸式は
+\[
+ \dot{\hat\theta}=\omega_m-\hat b+k_P\sin\varepsilon,\qquad
+ \dot{\hat b}=-k_I\sin\varepsilon.
+\]
+小角度で $\sin\varepsilon\simeq\varepsilon$ とすると，上の定常カルマン・ビュシーフィルタの式に一致する．また，バイアス更新を積分すれば
+\[
+ -\hat b(t)=-\hat b(0)+k_I\int_0^t\varepsilon(s)\,ds
+\]
+となるので，両者とも同じ角度残差を比例経路 $k_P\varepsilon$ と積分経路 $k_I\int\varepsilon\,dt$ に分け，ジャイロ角速度へ戻すPI構造を持つ．先のMahonyのブロック線図は，残差を一軸の $\varepsilon$ に置き換えれば定常カルマン・ビュシーフィルタにも使える．
+
+相違はゲインの決め方である．Mahonyでは $k_P,k_I$ を収束速度や安定性などから設計するのに対し，定常カルマン・ビュシーフィルタでは仮定した雑音強度からこれらを決める．定常Riccati方程式の解から
 \[
  k_I=\sqrt{q_b/r},\qquad
  k_P=\sqrt{q_g/r+2k_I}
 \]
-となる（詳細は式\eqref{eq:robot-inverse}を導く後節）．既知バイアスなら式\eqref{eq:robot-p}のP型となり，最小分散ゲインは $\sqrt{q_g/r}$ である．すなわち相補フィルタのゲインを雑音特性から選ぶこともできる．ただし，定常，一軸，独立白色雑音という前提のある等価性であり，方向別の不確かさや大きな姿勢変化，時間変動する外乱，欠測・再観測時の非定常ゲインには一般化できない．
+となる（詳細は式\eqref{eq:robot-inverse}を導く後節）．既知バイアスなら式\eqref{eq:robot-p}のP型となり，最小分散ゲインは $\sqrt{q_g/r}$ である．すなわち相補フィルタのゲインを雑音特性から選ぶこともできる．例えば本稿のMahony PIは $k_P=2\,\mathrm{s}^{-1},k_I=1\,\mathrm{s}^{-2}$ である．これに対して $q_g/r=2\,\mathrm{s}^{-2},q_b/r=1\,\mathrm{s}^{-4}$ とすれば，一軸の定常カルマンゲインも同じ値になる．本稿で局所極を揃えたMEKFの基準設定はこの対応を利用している．
+\begin{table}[H]\centering\small
+\begin{tabular}{p{.25\linewidth}p{.29\linewidth}p{.32\linewidth}}
+\hline
+& Mahony explicit PI & 一軸の定常カルマン・ビュシー\\\hline
+残差 & $m\times h$（一軸では $\sin\varepsilon$） & $\varepsilon=y-\hat\theta$\\
+比例・積分経路 & $k_P,k_I$ & 同じPI構造\\
+ゲイン & 設計者が指定 & 雑音強度から定常値を決定\\
+共分散の逐次伝播 & 不要 & 定常ゲイン固定後は不要\\
+等価となる範囲 & 一軸・小角度 & 同じゲイン・初期値・入力\\\hline
+\end{tabular}
+\caption{MahonyのPIと定常カルマンフィルタのPIは同じ帰還構造を指す．explicitは残差の構成方法を指す用語であり，PIとは独立である．}
+\end{table}
+ただし，三次元のMahonyと一般のMEKFが完全に同じアルゴリズムになるわけではない．この等価性は一軸・小角度・定常ゲインの局所モデルで，独立白色雑音を仮定してゲインを揃えた場合に成立する．方向別の不確かさや大きな姿勢変化，時間変動する外乱，欠測・再観測時の非定常ゲインには一般化できない．また，一軸の離散カルマンフィルタでも定常ゲインによる比例・積分経路が得られるが，上の連続時間のゲインと一標本の離散ゲインの値は異なる．
 
 \paragraph{ロボットに適用する設計の順序}
 四元数のP型を基準とし，運動学から求めたノミナル加速度を引いて残留比力の信頼度を判定する．バイアスは静止判定や独立した角速度観測で別途更新する経路を検討する．ゲインの初期値はIMUの雑音特性と補償残差の不確かさから決め，固定ゲインでの外乱耐性・ドリフト・再捕捉を確認する．さらに方向別のゲインや接触拘束の統合，共分散の出力が必要であればMEKF等を比較する．これは設計上の提案であり，独立バイアス更新やAllgeuer原法の実機性能を本稿の数値試験で確認したという意味ではない．
