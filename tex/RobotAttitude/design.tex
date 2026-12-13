@@ -330,7 +330,7 @@ $k>0$ を固定し，十分時間が経過した定常状態を考える．こ�
  \boxed{k_{\mathrm{opt}}=K_\infty=\sqrt{q_g/r},
  \qquad \tau_{\mathrm{opt}}=\sqrt{r/q_g}.}
 \end{equation}
-つまり，最適に固定ゲインを選んだ相補フィルタと，定常状態のカルマン・ビュシーフィルタは同じ推定方程式・同じゲインを持つ．
+つまり，最適に固定ゲインを選んだ相補フィルタと，定常状態のカルマン・ビュシーフィルタは同じ推定方程式・同じゲインを持つ．図\ref{fig:gain-design-paths}に二つの導出経路の全体像を示す．
 
 \begin{figure}[H]\centering
 \begin{tikzpicture}[font=\small,blk/.style={draw,rounded corners,align=center,text width=5.4cm,minimum height=1.0cm,fill=blue!5}]
@@ -347,6 +347,7 @@ $k>0$ を固定し，十分時間が経過した定常状態を考える．こ�
 \draw[->] (g.south)--(6.8,-5.55)--(5.0,-5.55)--(5.0,-5.9);
 \end{tikzpicture}
 \caption{二通りの最小分散設計が同じ連続時間ゲインに到達する過程．離散カルマンゲインを直接 $k_{\rm opt}$ と等置するのではなく，周期で割って連続時間に換算し，さらに定常状態を考える．}
+\label{fig:gain-design-paths}
 \end{figure}
 
 \paragraph{ステップ5：有限の標本周期でも対応を確認する}
@@ -403,7 +404,7 @@ $a=d\sqrt{q_g/r}=dk_{\rm opt}$ とおけば $K_{d,\infty}^2+a^2K_{d,\infty}-a^2=
  P_\infty'&=\sqrt{(cq_g)(cr)}=cP_\infty,\qquad
  \sigma_\infty'=\sqrt{c}\,\sigma_\infty .
 \end{align*}
-ここで $\sigma_\infty=\sqrt{P_\infty}$ は推定角の標準偏差である．分散を100倍すると標準偏差は10倍になる．時定数は変わらない．逆に，時定数と定常誤差分散が分かれば，
+ここで $\sigma_\infty=\sqrt{P_\infty}$ は推定誤差の標準偏差である．分散を100倍すると標準偏差は10倍になる．時定数は変わらない（図\ref{fig:noise-scale-comparison}）．逆に，時定数と定常誤差分散が分かれば，
 \[
  q_g=P_\infty/\tau_{\rm opt},\qquad r=P_\infty\tau_{\rm opt}
 \]
@@ -443,6 +444,7 @@ $a=d\sqrt{q_g/r}=dk_{\rm opt}$ とおけば $K_{d,\infty}^2+a^2K_{d,\infty}-a^2=
 \end{scope}
 \end{tikzpicture}
 \caption{同じ時定数でも不確かさは異なる．左は同じ初期誤差を与えた平均応答（雑音の平均はゼロ），右は表の雑音強度に対応する定常誤差の標準偏差．}
+\label{fig:noise-scale-comparison}
 \end{figure}
 
 \paragraph{同じデータなら推定値は変わらないが，報告する分散は変わる}
