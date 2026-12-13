@@ -1,22 +1,203 @@
 \section{バイアスも推定すると何が変わるか}
 \subsection{姿勢とバイアスの二状態カルマンフィルタ}
-前章ではバイアスを既知として扱った．しかし実際のIMUでは温度などでバイアスが変わる．比例フィードバックだけで傾斜誤差を抑えられても，残留バイアスがあれば定常偏差が残る．では，バイアスも推定するカルマンフィルタはどのような相補フィルタに対応するのか．まず一軸のままこの問いを解こう．状態は $x=(\theta,b)^\mathsf T$ とする．測定値 $\omega_m$ からバイアスを引くと $\dot\theta=\omega_m-b-n_g$，バイアスは $\dot b=n_b$，観測は $y=\theta+n_a$ である．$n_b$ はバイアスのランダムウォークを生む白色雑音で，強度を $q_b$ とする．このモデルを行列形式 $\dot x=Ax+(\omega_m,0)^\mathsf T+(-n_g,n_b)^\mathsf T$，$y=Hx+n_a$ にまとめると，
-\begin{equation}
+前章ではバイアスを既知として扱った．しかし実際のIMUでは温度などでバイアスが変わる．比例フィードバックだけで傾斜誤差を抑えられても，残留バイアスがあれば定常偏差が残る．そこで，姿勢とバイアスを同時に推定するとどうなるかを考えよう．
+前章で一つだった状態を二つに増やし，同じ最小分散の考え方を適用する．最終的には，角度残差から角速度を補正する経路だけでなく，バイアスを更新する積分経路も自然に導かれる．
+
+\paragraph{ステップ1：まず二つの状態と一つの観測を定義する}
+真の姿勢角を $\theta$ [rad]，真のジャイロバイアスを $b$ [rad/s] とする．ジャイロの測定値 $\omega_m$ は真の角速度 $\dot\theta$ にバイアスと測定雑音 $n_g$ が加わった量である．
+\[
+ \omega_m=\dot\theta+b+n_g
+ \quad\Longrightarrow\quad
+ \dot\theta=\omega_m-b-n_g .
+\]
+バイアスが一定なら $\dot b=0$ だが，ここでは温度変化などによるゆっくりした変動をランダムウォークで近似し，$\dot b=n_b$ とする．$n_b$ は連続雑音強度 $q_b$ の白色雑音である．これは変化率のモデルであり，$q_b$ はバイアスそのものの分散ではない．加速度計から求めた傾斜角 $y$ は，真の姿勢角に観測雑音 $n_a$ が加わった量とする．
+\[
+ \underbrace{\dot\theta=\omega_m-b-n_g,\qquad\dot b=n_b}_{\text{状態の時間発展}},
+ \qquad \underbrace{y=\theta+n_a}_{\text{観測}} .
+\]
+前章との違いは，既知の値として引いていたバイアス $b$ が，時間発展を持つ未知の状態になったことである．加速度計はバイアスを直接測れない．しかしバイアスを誤って引けば姿勢の予測がずれるため，姿勢のずれから間接的にバイアスを推定できる．
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,blk/.style={draw,rounded corners,align=center,text width=2.65cm,minimum height=1.0cm,fill=blue!5},sum/.style={draw,circle,minimum size=.65cm,inner sep=0pt}]
+\node[blk] (g) at (0,0) {ジャイロ\\$\omega_m$};
+\node[sum] (s) at (2.25,0) {$\sum$};
+\node[blk,text width=2.1cm] (i) at (4.45,0) {積分\\$\int dt$};
+\node[blk,text width=1.8cm] (th) at (7.2,0) {姿勢角\\$\theta$};
+\node[sum] (obs) at (9.35,0) {$+$};
+\node[blk,text width=1.6cm] (y) at (11.35,0) {観測角\\$y$};
+\node[blk,fill=orange!10] (b) at (2.25,2.0) {バイアス $b$\\$\dot b=n_b$};
+\node (ng) at (2.25,-1.25) {$n_g$};
+\node (na) at (9.35,1.3) {$n_a$};
+\draw[->] (g)--node[above,near end] {$+$}(s);
+\draw[->] (b)--node[right,near end] {$-$}(s);
+\draw[->] (ng)--node[right,near end] {$-$}(s);
+\draw[->] (s)--node[above] {$\dot\theta$}(i);
+\draw[->] (i)--(th);\draw[->] (th)--(obs);\draw[->] (na)--(obs);\draw[->] (obs)--(y);
+\end{tikzpicture}
+\caption{二状態の物理モデル．姿勢とバイアスの二つが状態であり，直接得られる角度観測は一つだけである．これはまだ推定器のブロック線図ではなく，カルマンフィルタを設計するためのモデルである．}
+\label{fig:bias-state-model}
+\end{figure}
+
+\paragraph{ステップ2：二本の微分方程式を行列でまとめる}
+なぜ最初に行列を作るのか．二つの状態の予測誤差が互いにどう影響するかを，前章のスカラーの分散計算と同じ要領で扱うためである．まず状態を縦に並べて $x=(\theta,b)^\mathsf T$ とする．上の二本の式を，各状態に掛かる係数と入力に分けて書くと，
+\[
+ \begin{pmatrix}\dot\theta\\\dot b\end{pmatrix}
+ =
+ \begin{pmatrix}
+ 0\theta-1b\\
+ 0\theta+0b
+ \end{pmatrix}
+ +\begin{pmatrix}\omega_m\\0\end{pmatrix}
+ +\begin{pmatrix}-n_g\\n_b\end{pmatrix}.
+\]
+右辺の最初の列ベクトルを行列積に直すだけで，
+\[
+ \dot x=
+ \underbrace{\begin{pmatrix}0&-1\\0&0\end{pmatrix}}_{A}
+ \begin{pmatrix}\theta\\b\end{pmatrix}
+ +\begin{pmatrix}\omega_m\\0\end{pmatrix}
+ +\begin{pmatrix}-n_g\\n_b\end{pmatrix}
+\]
+となる．例えば $A$ の右上の $-1$ は，バイアスが1だけ大きければ同じジャイロ入力に対する姿勢の変化率が1だけ小さくなることを表す．姿勢角そのものは変化率に直接掛からず，バイアスの変化率も現在の姿勢角・バイアスには依存しないので，残りの三成分はゼロである．
+観測式も同じように書けば，
+\[
+ y=\underbrace{\begin{pmatrix}1&0\end{pmatrix}}_H
+ \begin{pmatrix}\theta\\b\end{pmatrix}+n_a
+ =\theta+n_a.
+\]
+$H$ の左の1は姿勢を観測する，右の0はバイアスを直接観測しない，という意味である．
+
+\paragraph{ステップ3：雑音強度を行列にする}
+前章の $q_g,r$ はそのまま使う．新しい $q_b$ はバイアスのランダムウォークの強度であり，時間幅 $d$ のバイアス変化の分散は $q_b d$ になる．ジャイロ雑音とバイアス変動が独立であると仮定するので，状態雑音の強度行列 $Q$ の対角成分に $q_g,q_b$ を入れ，非対角成分はゼロになる．観測は角度一つなので，観測雑音の強度行列 $R$ はスカラー $r$ のままである．いずれも前章と同じ連続時間の雑音強度であり，一標本の分散ではない．
+\begin{equation}\label{eq:two-state-model}
  A=\begin{pmatrix}0&-1\\0&0\end{pmatrix},\quad H=(1,0),\quad
  Q=\operatorname{diag}(q_g,q_b),\quad R=r.
 \end{equation}
-前章の一軸カルマン・ビュシーフィルタと同じ考え方で，今度は姿勢角とバイアスの二つの誤差を扱う．$A$ は誤差の時間発展，$H$ は角度観測がどの状態を測るか，$Q,R$ は連続雑音強度を表す．$A$ の右上が $-1$ なのは，ジャイロ角速度から推定バイアスを引いて積分するためである．一軸でのRiccati方程式を行列に拡張すると，$K=PH^\mathsf T r^{-1}$，$\dot P=AP+PA^\mathsf T+Q-PH^\mathsf T r^{-1}HP$ となる．角度とバイアスの誤差共分散 $P=(p_{ij})$ を代入し，定常状態なので $\dot P=0$ と置くと，独立な三成分について次の式が得られる．
+この式は推定ゲインの公式ではなく，ここまでに定めた物理モデル・観測モデル・雑音モデルを一行にまとめたものである．
+\begin{table}[H]\centering\small
+\begin{tabular}{p{.22\linewidth}p{.25\linewidth}p{.4\linewidth}}
+\hline
+量 & 前章：姿勢のみ & 今章：姿勢とバイアス\\\hline
+状態 $x$ & $\theta$ & $(\theta,b)^\mathsf T$\\
+時間発展 $A$ & $0$ & $2\times2$，バイアスが姿勢に影響\\
+観測 $H$ & $1$ & $(1,0)$，姿勢だけを観測\\
+状態雑音 $Q$ & $q_g$ & $\operatorname{diag}(q_g,q_b)$\\
+観測雑音 $R$ & $r$ & $r$（変わらない）\\
+推定誤差の共分散 $P$ & スカラー & $2\times2$\\
+カルマンゲイン $K$ & スカラー & $2\times1$，姿勢・バイアスへの二経路\\\hline
+\end{tabular}
+\caption{前章のスカラーのカルマンフィルタから二状態へ拡張する際に変わるもの．観測は一つのままである．}
+\end{table}
+
+\paragraph{ステップ4：なぜ姿勢の観測からバイアスまで推定できるのか}
+ここではカルマンフィルタの規約に合わせ，真値から推定値を引いた誤差を $\tilde x=x-\hat x=(\tilde\theta,\tilde b)^\mathsf T$ とする（前章の $e_{\rm true}=\hat\theta-\theta$ とは角度誤差の符号が逆）．二つの誤差の分散と相互共分散をまとめて
+\[
+ P=\mathbb E[\tilde x\tilde x^\mathsf T]
+ =\begin{pmatrix}
+ \mathbb E[\tilde\theta^2]&\mathbb E[\tilde\theta\tilde b]\\
+ \mathbb E[\tilde b\tilde\theta]&\mathbb E[\tilde b^2]
+ \end{pmatrix}
+ =\begin{pmatrix}p_{11}&p_{12}\\p_{12}&p_{22}\end{pmatrix}
+\]
+と書く（平均ゼロを仮定する）．$p_{11}$ は姿勢の分散，$p_{22}$ はバイアスの分散，$p_{12}$ は両誤差が一緒にどう変わるかを表す相互共分散である．
+例えば静止したIMUに対して，真のバイアスが推定値より $+0.1$ 度毎秒大きいとする．これを引き切れないため，観測補正なしで1秒積分すると推定姿勢は真値より $+0.1$ 度大きくなる．つまり $\tilde b=+0.1$ 度毎秒に対して $\tilde\theta=-0.1$ 度であり，二つの誤差は逆の符号を持つ．
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,x=1.05cm,y=1.05cm]
+\draw[->] (-2.3,0)--(2.65,0) node[right] {$\tilde b$};
+\draw[->] (0,-2.3)--(0,2.6) node[above] {$\tilde\theta$};
+\draw[blue,thick] (-2,2)--(2,-2);
+\foreach \v in {-1.7,-1.1,-.5,.5,1.1,1.7}{\fill[blue] (\v,{-\v}) circle (1.6pt);}
+\node[align=left,anchor=west] at (3.2,1.5){バイアスを過小推定すると\\姿勢は過大推定される};
+\node[align=left,anchor=west] at (3.2,-.05){$\tilde b>0,\ \tilde\theta<0$\\$p_{12}<0$};
+\node[align=left,anchor=west] at (3.2,-1.6){姿勢の観測から\\バイアスの修正方向も分かる};
+\end{tikzpicture}
+\caption{姿勢誤差とバイアス誤差に負の相関が生じる理由．初期姿勢誤差ゼロで，補正せず一定時間積分した理想例を模式的に示す．軸の縮尺は模式的であり，一般の誤差分布を直線に限定するものではない．}
+\label{fig:bias-cross-covariance}
+\end{figure}
+数学的にも，短い周期 $d$ の予測では $\tilde\theta^-\simeq\tilde\theta-d\tilde b$，$\tilde b^-\simeq\tilde b$ となるので，独立な平均ゼロの雑音を仮定すれば
+\[
+ p_{12}^-\simeq p_{12}-d p_{22}.
+\]
+最初に $p_{12}=0$ でも，バイアスに不確かさがあると負の相互共分散が生まれる．これが角度観測をバイアスの修正へ利用するための情報になる．
+
+\paragraph{ステップ5：前章の分散方程式を二状態へ拡張する}
+まだ最適なゲインを決めず，観測残差 $\varepsilon=y-H\hat x$ を二成分のゲイン $K=(K_\theta,K_b)^\mathsf T$ で状態の変化率に戻すとする．
+\[
+ \dot{\hat x}=A\hat x+(\omega_m,0)^\mathsf T
+ +K(y-H\hat x).
+\]
+真の状態方程式からこの式を引き，$y-H\hat x=H\tilde x+n_a$ を使うと，
+\[
+ \dot{\tilde x}=(A-KH)\tilde x+
+ \begin{pmatrix}-n_g\\n_b\end{pmatrix}-Kn_a.
+\]
+前章の $\dot e=-ke+n_g+kn_a$ に対応する二状態版である．短時間 $d$ について $M=I+(A-KH)d$ と書けば，
+\[
+ \tilde x(t+d)\simeq M\tilde x(t)+\Delta W-K\Delta W_a,\quad
+ \mathbb E[\Delta W\Delta W^\mathsf T]=Qd,\quad
+ \mathbb E[(\Delta W_a)^2]=rd .
+\]
+二乗の代わりに列ベクトルとその転置の積を取り，前章と同じ独立性を仮定して交差項を消すと，
+\begin{align*}
+ P(t+d)&\simeq M P(t) M^\mathsf T+Qd+KrK^\mathsf T d\\
+ &=P+\{(A-KH)P+P(A-KH)^\mathsf T+Q+KrK^\mathsf T\}d+O(d^2).
+\end{align*}
+両辺の差を $d$ で割り，$d\to0$ の極限を取れば
+\[
+ \dot P=(A-KH)P+P(A-KH)^\mathsf T+Q+KrK^\mathsf T.
+\]
+実際に前章と同じ $A=0,H=1,Q=q_g,K=k$ を代入すると，$\dot P=-2kP+q_g+k^2r$ に戻る．全く別の分散方程式を導入したのではなく，スカラーの式を行列に拡張したのである．
+
+\paragraph{ステップ6：最小分散となる二つのゲインを求める}
+上の分散方程式で $K$ に依存する部分は $-KHP-PH^\mathsf T K^\mathsf T+KrK^\mathsf T$ である．前章ではこれを微分して最小化した．今回は $K$ がベクトルなので，平方完成を使う．$K_* = PH^\mathsf T/r$ と置くと，
+\[
+ \dot P=AP+PA^\mathsf T+Q-\frac{PH^\mathsf THP}{r}
+ +r(K-K_*)(K-K_*)^\mathsf T .
+\]
+最後の項は任意のベクトルに対して非負の二次形式を持つ（半正定値）．従って $K=K_*$ で消え，分散増加が最小になる．
+\[
+ \boxed{K=\frac{PH^\mathsf T}{r}
+ =\frac1r\begin{pmatrix}p_{11}\\p_{12}\end{pmatrix}},
+ \qquad
+ \dot P=AP+PA^\mathsf T+Q-PH^\mathsf T r^{-1}HP .
+\]
+これが二状態のカルマン・ビュシーフィルタのRiccati方程式である．姿勢に対するゲイン $K_\theta=p_{11}/r$ は正，負の相互共分散がある場合にはバイアスに対するゲイン $K_b=p_{12}/r$ は負となる．角度残差を同じ二つの経路へ送る構造がここで現れる．
+
+\paragraph{ステップ7：定常状態で比例ゲイン・積分ゲインを求める}
+定常状態では $\dot P=0$ なので，式\eqref{eq:two-state-model}の行列を代入する．三つの項を別々に計算すると，
+\[
+ AP+PA^\mathsf T=
+ \begin{pmatrix}-2p_{12}&-p_{22}\\-p_{22}&0\end{pmatrix},
+ \quad Q=\begin{pmatrix}q_g&0\\0&q_b\end{pmatrix},
+ \quad PH^\mathsf T r^{-1}HP=
+ \frac1r\begin{pmatrix}p_{11}^2&p_{11}p_{12}\\p_{11}p_{12}&p_{12}^2\end{pmatrix}.
+\]
+これらを足し引きし，各成分をゼロと置く．対称行列なので独立な式は三本である．
 \begin{align}
- 0&=AP+PA^{\mathsf T}+Q-PH^{\mathsf T}r^{-1}HP,\\
  0&=-2p_{12}+q_g-p_{11}^2/r,\\
  0&=-p_{22}-p_{11}p_{12}/r,\\
  0&=q_b-p_{12}^2/r.
 \end{align}
-安定化解では $p_{12}=-\sqrt{q_b r}$ となる．ゲインを $K=(k_P,-k_I)^{\mathsf T}$ と書き直すと，
+最後の式から $p_{12}=\pm\sqrt{q_b r}$ となる．$q_b,r>0$ の場合，$p_{11},p_{22}>0$ であり，二本目の式から $p_{12}=-rp_{22}/p_{11}<0$ なので，負の根を選ぶ．
+ここで $K=(k_P,-k_I)^\mathsf T$ と書くと，
+\[
+ k_P=p_{11}/r,\qquad k_I=-p_{12}/r.
+\]
+三本目の式から $k_I=\sqrt{q_b/r}$，一本目の式から
+\[
+ k_P^2=\frac{q_g-2p_{12}}r=\frac{q_g}{r}+2k_I
+\]
+が得られる．従って，
 \begin{equation}\label{eq:robot-inverse}
- k_I=\sqrt{q_b/r},\qquad k_P=\sqrt{q_g/r+2k_I}.
+ \boxed{k_I=\sqrt{q_b/r},\qquad k_P=\sqrt{q_g/r+2k_I}}.
 \end{equation}
-推定器の誤差の特性多項式は $s^2+k_Ps+k_I$ である．固有角周波数を $\omega_n$，減衰係数を $\zeta$ とすれば，$k_P=2\zeta\omega_n$，$k_I=\omega_n^2$ である．
+前章の $k=\sqrt{q_g/r}$ に，バイアスを推定するための項が加わった．ここから比例・積分フィードバックの構造を読み取れる．
+
+この二つのゲインで，観測残差がないときの同次誤差方程式は $\dot{\tilde x}=(A-KH)\tilde x$，すなわち
+\[
+ A-KH=\begin{pmatrix}-k_P&-1\\k_I&0\end{pmatrix}
+\]
+となる．行列の特性多項式は $\det(sI-(A-KH))=s(s+k_P)+k_I$ なので，推定器の誤差の特性多項式は $s^2+k_Ps+k_I$ である．固有角周波数を $\omega_n$，減衰係数を $\zeta$ とすれば，$k_P=2\zeta\omega_n$，$k_I=\omega_n^2$ である．
 式\eqref{eq:robot-inverse}を逆に解くと，
 \begin{equation}
  q_b/r=k_I^2,\qquad q_g/r=k_P^2-2k_I\geq0.
