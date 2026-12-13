@@ -64,6 +64,16 @@
 ただし，三次元のMahonyと一般のMEKFが完全に同じアルゴリズムになるわけではない．この等価性は一軸・小角度・定常ゲインの局所モデルで，独立白色雑音を仮定してゲインを揃えた場合に成立する．方向別の不確かさや大きな姿勢変化，時間変動する外乱，欠測・再観測時の非定常ゲインには一般化できない．また，一軸の離散カルマンフィルタでも定常ゲインによる比例・積分経路が得られるが，上の連続時間のゲインと一標本の離散ゲインの値は異なる．
 
 
+周期 $\Delta t$ での一次補正率 $K_d=1-\exp(-\Delta t/\tau)$ は連続極と同じ減衰をもつ．離散ランダムウォークの定常分散式より $Q_d/R_d=K_d^2/(1-K_d)$ となる．連続雑音強度を1標本の分散に直接代入しない．定常時の等価性は，可変周期，欠測後の共分散増大，三次元の大回転にはそのまま移せない．
+\begin{figure}[H]
+\centering\includegraphics[width=.84\linewidth]{figures/01_complementary_frequency.png}
+\caption{一軸の理想周波数応答．同期した真の姿勢への二経路の伝達関数を加えると全周波数で1（0 dB）となる．}
+\end{figure}
+\begin{figure}[H]
+\centering\includegraphics[width=.84\linewidth]{figures/02_riccati_feasible_region.png}
+\caption{独立雑音を仮定した逆設計の許容域．横軸は減衰係数，負の雑音強度を要求する領域は実現できない．}
+\end{figure}
+
 \subsection{真の姿勢とバイアスの誤差をゼロへ近づける時定数}
 \label{sec:true-error-modes}
 前節（\ref{sec:time-constant-target}節）で区別した真値誤差 $e_{\rm true}=\hat\theta-\theta$ と残留バイアス $\delta b=b-\hat b$ を用いる．MahonyなどのPI型では $y=\theta+d_a$ に対し，
