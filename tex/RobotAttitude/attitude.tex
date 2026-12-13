@@ -163,7 +163,7 @@ Fusionではジャイロだけの予測から標準更新までの相対回転�
 \begin{tabular}{p{.19\linewidth}p{.35\linewidth}p{.33\linewidth}}
 \hline
 方法 & 補正と処理 & 仮定・故障時の挙動 \\\hline
-一次相補 & 積分角と傾斜の重み付き合成．軸ごとに定数演算 & 小傾斜の基準．既知バイアスを引き，欠測時は予測のみ \\
+一次相補 & 四元数を積分し，外積で角速度を比例補正 & 初期バイアスを固定し，欠測時は予測のみ \\
 Mahony & 外積で角速度をPI補正．定数演算 & 積分に持続外乱が残る．逆向きのベクトルでも外積はゼロ \\
 Madgwick & 正規化した重力誤差の勾配で四元数を補正 & ステップ幅は角速度相当．ゼロ勾配時は補正を省く \\
 Fusion & 方向残差のフィードバックと角度棄却 & 長い棄却後の復帰機構と接触判定の相互作用に注意 \\
@@ -187,8 +187,106 @@ MEKF & 回転誤差とバイアスの共分散を伝播 & 方向別分散と欠�
 \end{tikzpicture}
 \caption{六方式を同じ信号経路で読む．予測に使うセンサは共通でも，観測を加工する座標系，残差の定義，補正の重みが異なる．}
 \end{figure}
-\subsection{一次相補とMahony：誤差の大きさに比例して戻す}
-一次相補\hyperlink{ref-cf}{[1]}は，予測角と加速度から得た傾斜角の差を毎周期一定割合だけ戻す．三次元の基準実装では，機体座標での観測鉛直 $m$ と予測鉛直 $h$ の外積を使う．小角度では外積の大きさが角度誤差に等しい．Mahonyの非線形相補フィルタ\hyperlink{ref-mahony}{[2]}は，この方向誤差を比例項で角速度に戻し，積分項でジャイロバイアスも更新する．温度変化に追従するには積分が役立つが，観測方向が外乱で傾いた間も積分すると，外乱が去った後に誤ったバイアスが残る．
+\subsection{四元数の一次相補：バイアスが残っても傾斜を戻せる}
+一次相補\hyperlink{ref-cf}{[1]}を三次元に拡張する際，本稿ではEuler角の各成分を独立に混ぜない．機体から世界への回転を単位四元数 $q_k$ とし，その回転行列を $R(q_k)$，世界の上向き単位ベクトルを $u=(0,0,1)^\mathsf{T}$ とする．IMUと運動学の比力を同じ機体座標・同じ単位で扱い，重力を含まないノミナル加速度 $a_{\rm nom}$ を差し引く．
+\begin{align*}
+f_c&=f-a_{\rm nom},&
+m&=\frac{f_c}{\|f_c\|},&
+h&=R(q_k)^\mathsf{T}u,\\
+e&=m\times h,&
+\omega_c&=\omega_m-\hat b+k_P w e .
+\end{align*}
+$w\in[0,1]$ は正規化前の $\|f_c\|$ と重力ノルムの比較などから決める信頼度である．零・無効な比力は更新に使わない．$m$ と $h$ の角度が $\theta$ なら $\|e\|=\sin\theta$ であり，外積は機体座標での補正軸を与える．四元数は右から掛けて更新する．
+\begin{align*}
+d&=\Delta t\,\omega_c,\qquad
+\delta q=\begin{pmatrix}\cos(\|d\|/2)\\
+d\,\sin(\|d\|/2)/\|d\|\end{pmatrix},\\
+q_{k+1}&=q_k\otimes\delta q .
+\end{align*}
+$d=0$ では $\delta q=(1,0,0,0)^\mathsf{T}$ とする．これは指数写像による離散更新であり，RPYの変換も特異点もない．外積が反平行でも零になるため，180度誤差からの自動復帰を保証するわけではない．
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[every node/.style={font=\small},box/.style={draw,rounded corners,align=center,minimum height=.85cm,minimum width=3cm}]
+\node[box] (a) at (-3,0) {補償後の比力\\$f_c=f-a_{\rm nom}$};
+\node[box] (h) at (3,0) {予測鉛直\\$h=R(q_k)^\mathsf{T}u$};
+\node[box] (m) at (-3,-1.5) {正規化・信頼度\\$m,\ w$};
+\node[box] (e) at (0,-2.8) {方向誤差と比例補正\\$k_P w(m\times h)$};
+\node[box] (g) at (-4,-4.4) {ジャイロ\\$\omega_m-\hat b$};
+\node[draw,circle,minimum size=.65cm] (sum) at (0,-4.4) {$+$};
+\node[box] (q) at (0,-5.8) {四元数の積分\\$q_{k+1}=q_k\otimes\delta q$};
+\draw[->] (a)--(m);
+\draw[->] (m)--(e);
+\draw[->] (h)--(e);
+\draw[->] (e)--(sum);
+\draw[->] (g)--(sum);
+\draw[->] (sum)--(q);
+\draw[->] (q.east) -- (5.1,-5.8) -- (5.1,0) -- (h.east);
+\end{tikzpicture}
+\caption{四元数を保持する一次相補フィルタ．帰還は次周期の予測鉛直を作る．姿勢補正は角速度へ加えるだけであり，バイアス推定は別経路に置ける．}
+\end{figure}
+
+\paragraph{時定数と固定バイアスの効果}
+重力で観測できる一つの傾斜成分を考える．小角度で重力観測が正しく，$w=1$，残留ジャイロバイアス $\delta b=b-\hat b$ が一定なら，
+\[
+\dot\theta=\delta b-k_P\theta,\qquad
+\theta(t)=\theta(0)e^{-k_Pt}+\frac{\delta b}{k_P}(1-e^{-k_Pt}).
+\]
+従って時定数は $\tau=1/k_P$，定常誤差は $\tau\delta b$ である．$w$ が正の一定値なら実効時定数は $1/(k_P w)$ となる．今回の基準実装は $k_P=2\,\mathrm{s}^{-1}$，$\tau=0.5\,\mathrm{s}$，起動時の静止2秒（200 Hz，400標本）の平均を $\hat b$ として固定する．残留バイアスが $0.1$ 度毎秒なら，単純積分は20秒で2度ずれるが，この一次相補の観測可能な傾斜の定常誤差は0.05度である．これはバイアスを消したのではなく，姿勢誤差を抑えた結果である．
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=.42cm,y=2cm,every node/.style={font=\small}]
+\draw[->] (0,0)--(21,0) node[right]{時間 [s]};
+\draw[->] (0,0)--(0,2.25) node[above]{誤差 [度]};
+\foreach \t in {5,10,15,20}{\draw (\t,0)--(\t,-.03) node[below]{\t};}
+\foreach \v in {0.5,1,1.5,2}{\draw[gray!30] (0,\v)--(20,\v);\node[left] at (0,\v){\v};}
+\draw[thick,orange] (0,0)--(20,2) node[above left]{ジャイロ積分};
+\draw[thick,blue,domain=0:20,samples=100] plot (\x,{.05*(1-exp(-2*\x))});
+\draw[dashed,blue] (0,.05)--(20,.05);
+\node[above,blue] at (13,.09){一次相補：0.05度};
+\end{tikzpicture}
+\caption{初期傾斜誤差ゼロ，残留バイアス0.1度毎秒，正しい重力観測という一次元小角度モデルの解析解．重力軸まわりの方位誤差には適用できない．}
+\end{figure}
+
+\begin{table}[H]\centering\small
+\begin{tabular}{p{.23\linewidth}p{.21\linewidth}p{.21\linewidth}p{.21\linewidth}}
+\hline
+ & 一次相補 & Mahony & MEKF\\\hline
+姿勢表現 & 四元数 & 四元数 & 四元数と局所誤差\\
+姿勢補正 & 比例 & 比例 & カルマンゲイン\\
+逐次バイアス & なし & 方向誤差の積分 & 相互共分散で更新\\
+共分散 & なし & なし & あり\\
+誤観測の履歴 & 姿勢に残る & 姿勢とバイアスに残る & 姿勢・バイアス・共分散に影響\\
+RPY特異点 & なし & なし & なし\\\hline
+\end{tabular}
+\caption{本稿の実装の比較．六軸のみではいずれも絶対方位を観測できない．}
+\end{table}
+Mahony\hyperlink{ref-mahony}{[2]}の明示的相補フィルタは上の比例経路に $\dot{\hat b}=-k_I e$ を加える（重み付き実装では $e$ に $w$ を掛ける）．積分は正しい観測が続けば残留バイアスを減らすが，外乱を傾斜誤差と解釈して積分すればその影響が外乱終了後にも残る．MEKFも観測モデルの誤りによりバイアスを誤更新し得る．一次相補はその経路がなく短時間の外乱に頑健になり得るが，長期のバイアス変動，欠測中のドリフト，方位推定には弱い．
+
+\subsection{姿勢補正とバイアス推定を分離する}
+一次相補を捨てて高度なフィルタに移行する必要は必ずしもない．Valentiら\hyperlink{ref-valenti}{[11]}の第5.3--5.4節では四元数相補フィルタに加速度ノルムによる適応ゲインと静止時のみの低域通過バイアス推定を組み合わせる．同方式はROSの \texttt{imu\_complementary\_filter} として公開されている\hyperlink{ref-ros-cf}{[19]}．姿勢補正の具体的な四元数合成は本稿の外積法と異なるが，バイアス更新の分離という点で直接の先行研究である．Fusion\hyperlink{ref-fusion}{[4]}にも静止時に独立してジャイロオフセットを更新する機能がある．VQF\hyperlink{ref-vqf}{[5]}は姿勢の相補的な補正とは別の三次元バイアスKFを持ち，静止時にはジャイロそのもの，運動中には傾斜補正から得られる情報を使う．静止・運動時推定はそれぞれ無効化できる．ヒューマノイドでもAllgeuerとBehnkeの非線形相補フィルタ\hyperlink{ref-allgeuer}{[20]}が実機で検証されている（こちらはPI型である）．
+
+\begin{table}[H]\centering\small
+\begin{tabular}{p{.21\linewidth}p{.35\linewidth}p{.31\linewidth}}
+\hline
+方式 & 姿勢補正 & バイアス更新\\\hline
+本稿の一次相補 & 外積の比例補正 & 初期平均を固定\\
+Valenti (2015) & 四元数補正・適応ゲイン & 静止時だけ低域通過\\
+Fusion & 方向帰還・外乱棄却 & 独立した静止時推定\\
+VQF & 準慣性系の比力平滑化 & 独立KF，静止時と運動時\\
+Mahony & 外積の比例補正 & 方向誤差の積分\\\hline
+\end{tabular}
+\caption{姿勢とバイアスの推定経路を比較する．静止時推定と運動中推定を区別する．}
+\end{table}
+
+ロボット向けの候補として，姿勢は上述の一次相補のままにし，ロボットが静止していると確認できる場合だけ独立にバイアスを更新する．
+\[
+\hat b_{k+1}=
+\begin{cases}
+\hat b_k+\alpha_b(\omega_{m,k}-\hat b_k),&s_k=1,\\
+\hat b_k,&s_k=0,
+\end{cases}
+\qquad \alpha_b=1-e^{-\Delta t/\tau_b}.
+\]
+$s_k$ は静止判定，$\tau_b$ は姿勢の時定数とは独立なバイアスの時定数である．真に角速度が零なら全三軸のバイアスを直接観測できる．関節速度零だけでは浮遊基部の静止を保証しないため，接触状態，基部運動，IMUの分散，静止継続時間を併用する．運動学から独立に信頼できるIMU角速度 $\omega_{\rm kin}$ が求まる場合には，$\omega_m-\omega_{\rm kin}$ をバイアス観測とする拡張も考えられるが，浮遊基部では関節速度だけから絶対角速度は得られない．いずれも本稿の固定バイアス比較とは別方式であり，未検証である．長時間静止しない場合の追従性，誤静止判定，温度変化を評価する必要がある．
 
 \subsection{MadgwickとFusion：異なる方向補正}
 Madgwick原法\hyperlink{ref-madgwick}{[3]}は，四元数が予測する重力と測定方向の差を目的関数にする．ジャイロによる四元数微分から，正規化した勾配の $\beta$ 倍を引き，積分後に単位長に正規化する．勾配の大きさを除くため，角度誤差を半分にしても補正速度は必ずしも半分にならない．
