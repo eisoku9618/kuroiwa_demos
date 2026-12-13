@@ -1,4 +1,5 @@
 \subsection{MEKFでは何の時定数を設計するか}
+\label{sec:mekf-modes}
 MEKFの真値に対する局所誤差を $\delta x=(\delta\theta,\delta b)$ とし，連続時間の線形化モデルを $\dot{\delta x}=F\delta x$，観測残差の係数を $H$ とする．連続時間の誤差帰還ゲイン $L$ が一定なら，同次誤差方程式は $\dot{\delta x}=(F-LH)\delta x$ となる．固有値 $\lambda_i$ の実部が負のモードについて $\tau_i=-1/\operatorname{Re}(\lambda_i)$ が減衰の尺度になる．離散時間で実装するMEKFでは連続ゲインと離散ゲインを混同しない．状態遷移を $\Phi_k$，観測行列を $C_k$，カルマンゲインを $K_k$ とすると，予測から観測更新までの同次誤差遷移は局所一次近似で
 \[
  A_{e,k}=(I-K_kC_k)\Phi_k
