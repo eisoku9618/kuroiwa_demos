@@ -20,7 +20,8 @@ def cross_matrix(v):
 
 def replay(method, gyro, force, weights, *, initial=INITIAL, return_quaternion=False,
            calibrated=False, gate_threshold=None, freeze_bias=False,
-           project_vertical=False, trace=None, soft_gate=False):
+           project_vertical=False, trace=None, soft_gate=False,
+           kp=2.0, ki=1.0):
     if soft_gate and gate_threshold is None:
         raise ValueError("soft gate requires a threshold")
     if gate_threshold is not None and not calibrated:
@@ -43,10 +44,12 @@ def replay(method, gyro, force, weights, *, initial=INITIAL, return_quaternion=F
     estimates = []
     for k in range(WINDOW, len(gyro)):
         h = attitude.inv().apply(UP)
-        m = force[k] / np.linalg.norm(force[k])
+        norm = np.linalg.norm(force[k])
+        valid = np.isfinite(norm) and norm > 0 and weights[k] > 0
+        m = force[k] / norm if valid else h
         estimates.append(attitude.as_quat(scalar_first=True) if return_quaternion else h)
         correction = np.zeros(3)
-        if method == "MEKF":
+        if method == "MEKF" and valid:
             # Orthonormal tangent basis chosen away from the parallel axis.
             e = np.cross(h, EYE[np.argmin(abs(h))])
             e /= np.linalg.norm(e)
@@ -83,11 +86,13 @@ def replay(method, gyro, force, weights, *, initial=INITIAL, return_quaternion=F
             reset = np.eye(6)
             reset[:3, :3] -= cross_matrix(dx[:3]) / 2
             cov = reset @ cov @ reset.T
-        else:
+        elif method != "MEKF" and valid:
             residual = weights[k] * np.cross(m, h)
-            correction = 2 * residual
+            correction = kp * residual
             if method == "Mahony PI":
-                bias = bias - DT * residual
+                bias = bias - DT * ki * residual
+        elif method == "MEKF" and trace is not None:
+            trace.append((bias.copy(), np.diag(cov).copy(), np.nan, False, 0.0, 0.0))
         omega = gyro[k] - bias
         attitude = attitude * Rotation.from_rotvec(DT * (omega + correction))
         if method == "MEKF":
