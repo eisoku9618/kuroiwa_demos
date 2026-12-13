@@ -20,7 +20,9 @@ def cross_matrix(v):
 
 def replay(method, gyro, force, weights, *, initial=INITIAL, return_quaternion=False,
            calibrated=False, gate_threshold=None, freeze_bias=False,
-           project_vertical=False, trace=None):
+           project_vertical=False, trace=None, soft_gate=False):
+    if soft_gate and gate_threshold is None:
+        raise ValueError("soft gate requires a threshold")
     if gate_threshold is not None and not calibrated:
         raise ValueError("NIS requires physically scaled covariance")
     attitude = initial
@@ -57,7 +59,12 @@ def replay(method, gyro, force, weights, *, initial=INITIAL, return_quaternion=F
             gain = np.linalg.solve(S, H @ cov).T
             # Two tangent coordinates: chi-square(2) 99% threshold = 9.21034.
             # Tangent residual alone also vanishes at an antipodal observation.
-            accepted = gate_threshold is None or (nis <= gate_threshold and m @ h > 0)
+            accepted = gate_threshold is None or (m @ h > 0 and
+                        (soft_gate or nis <= gate_threshold))
+            if accepted and soft_gate and nis > gate_threshold:
+                # Heuristic robust covariance inflation; not a chi-square gate.
+                V *= nis / gate_threshold
+                gain = np.linalg.solve(H @ cov @ H.T + V, H @ cov).T
             if not accepted:
                 gain[:] = 0
             if freeze_bias and weights[k] < 0.99:
