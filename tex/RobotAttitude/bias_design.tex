@@ -1,0 +1,108 @@
+\section{バイアスも推定すると何が変わるか}
+\subsection{姿勢とバイアスの二状態カルマンフィルタ}
+前章ではバイアスを既知として扱った．しかし実際のIMUでは温度などでバイアスが変わる．比例帰還だけで傾斜誤差を抑えられても，残留バイアスがあれば定常偏差が残る．では，バイアスも推定するカルマンフィルタはどのような相補フィルタに対応するのか．まず一軸のままこの問いを解こう．姿勢角とジャイロバイアスを状態とする．$q_b$ はバイアスのランダムウォーク強度とし，観測は角度である．
+\begin{equation}
+ A=\begin{pmatrix}0&-1\\0&0\end{pmatrix},\quad H=(1,0),\quad
+ Q=\operatorname{diag}(q_g,q_b),\quad R=r.
+\end{equation}
+前章の一軸カルマン・ビュシーフィルタと同じ考え方で，今度は姿勢角とバイアスの二つの誤差を扱う．$A$ は誤差の時間発展，$H$ は角度観測がどの状態を測るか，$Q,R$ は連続雑音強度を表す．$A$ の右上が $-1$ なのは，ジャイロ角速度から推定バイアスを引いて積分するためである．定常ゲインを求めるために，角度とバイアスの誤差共分散 $P=(p_{ij})$ をRiccati方程式に代入する．
+\begin{align}
+ 0&=AP+PA^{\mathsf T}+Q-PH^{\mathsf T}r^{-1}HP,\\
+ 0&=-2p_{12}+q_g-p_{11}^2/r,\\
+ 0&=-p_{22}-p_{11}p_{12}/r,\\
+ 0&=q_b-p_{12}^2/r.
+\end{align}
+安定化解では $p_{12}=-\sqrt{q_b r}$ となる．ゲインを $K=(k_P,-k_I)^{\mathsf T}$ と書き直すと，
+\begin{equation}\label{eq:robot-inverse}
+ k_I=\sqrt{q_b/r},\qquad k_P=\sqrt{q_g/r+2k_I}.
+\end{equation}
+推定器の誤差の特性多項式は $s^2+k_Ps+k_I$ である．固有角周波数を $\omega_n$，減衰係数を $\zeta$ とすれば，$k_P=2\zeta\omega_n$，$k_I=\omega_n^2$ である．
+式\eqref{eq:robot-inverse}を逆に解くと，
+\begin{equation}
+ q_b/r=k_I^2,\qquad q_g/r=k_P^2-2k_I\geq0.
+\end{equation}
+この対角白色雑音モデルでは $\zeta\geq1/\sqrt{2}$ という制約が得られる．これは全てのMEKFの制約ではない．一方，直接ゲインを設計するPIオブザーバは正の $k_P,k_I$ により局所安定な極を自由に選べる．
+
+
+\subsection{定常カルマンフィルタはMahonyと同じPI相補になるのか}
+\label{sec:mahony-steady-kf}
+一軸線形で，真の姿勢 $\theta$，角速度測定 $\omega_m=\dot\theta+b+n_g$，バイアスのランダムウォーク，角度観測 $y=\theta+n_a$ を考える．連続時間雑音強度を $q_g,q_b,r$ とすると，定常カルマン・ビュシーフィルタのゲインは $K=(k_P,-k_I)^\mathsf T$ と表せる．推定器は
+\[
+ \dot{\hat\theta}=\omega_m-\hat b+k_P(y-\hat\theta),\qquad
+ \dot{\hat b}=-k_I(y-\hat\theta).
+\]
+\textbf{これはMahonyのexplicit complementary filterを一軸・小角度で線形化したものと同じ推定式である．} ここでPIとは比例（Proportional）と積分（Integral）の帰還を意味し，MahonyのPIと別の意味ではない．
+実際，観測角と推定角の差を $\varepsilon=y-\hat\theta$ とし，同一の回転軸まわりにだけ姿勢が変わる場合を考える．観測鉛直 $m$ と予測鉛直 $h$ の外積 $m\times h$ の軸方向成分は $\sin\varepsilon$ になる（軸の符号は $\varepsilon$ と揃える）．従ってMahonyのexplicit PIの一軸式は
+\[
+ \dot{\hat\theta}=\omega_m-\hat b+k_P\sin\varepsilon,\qquad
+ \dot{\hat b}=-k_I\sin\varepsilon.
+\]
+小角度で $\sin\varepsilon\simeq\varepsilon$ とすると，上の定常カルマン・ビュシーフィルタの式に一致する．また，バイアス更新を積分すれば
+\[
+ -\hat b(t)=-\hat b(0)+k_I\int_0^t\varepsilon(s)\,ds
+\]
+となるので，両者とも同じ角度残差を比例経路 $k_P\varepsilon$ と積分経路 $k_I\int\varepsilon\,dt$ に分け，ジャイロ角速度へ戻すPI構造を持つ．後述するMahonyのブロック線図は，残差を一軸の $\varepsilon$ に置き換えれば定常カルマン・ビュシーフィルタにも使える．
+
+相違はゲインの決め方である．Mahonyでは $k_P,k_I$ を収束速度や安定性などから設計するのに対し，定常カルマン・ビュシーフィルタでは仮定した雑音強度からこれらを決める．定常Riccati方程式の解から
+\[
+ k_I=\sqrt{q_b/r},\qquad
+ k_P=\sqrt{q_g/r+2k_I}
+\]
+となる（式\eqref{eq:robot-inverse}）．既知バイアスなら式\eqref{eq:robot-p}のP型となり，最小分散ゲインは $\sqrt{q_g/r}$ である．すなわち相補フィルタのゲインを雑音特性から選ぶこともできる．例えば本稿のMahony PIは $k_P=2\,\mathrm{s}^{-1},k_I=1\,\mathrm{s}^{-2}$ である．これに対して $q_g/r=2\,\mathrm{s}^{-2},q_b/r=1\,\mathrm{s}^{-4}$ とすれば，一軸の定常カルマンゲインも同じ値になる．後述する三次元のMEKFの基準設定はこの対応を利用して局所極を揃える．
+\begin{table}[H]\centering\small
+\begin{tabular}{p{.25\linewidth}p{.29\linewidth}p{.32\linewidth}}
+\hline
+& Mahony explicit PI & 一軸の定常カルマン・ビュシー\\\hline
+残差 & $m\times h$（一軸では $\sin\varepsilon$） & $\varepsilon=y-\hat\theta$\\
+比例・積分経路 & $k_P,k_I$ & 同じPI構造\\
+ゲイン & 設計者が指定 & 雑音強度から定常値を決定\\
+共分散の逐次伝播 & 不要 & 定常ゲイン固定後は不要\\
+等価となる範囲 & 一軸・小角度 & 同じゲイン・初期値・入力\\\hline
+\end{tabular}
+\caption{MahonyのPIと定常カルマンフィルタのPIは同じ帰還構造を指す．explicitは残差の構成方法を指す用語であり，PIとは独立である．}
+\end{table}
+ただし，三次元のMahonyと一般のMEKFが完全に同じアルゴリズムになるわけではない．この等価性は一軸・小角度・定常ゲインの局所モデルで，独立白色雑音を仮定してゲインを揃えた場合に成立する．方向別の不確かさや大きな姿勢変化，時間変動する外乱，欠測・再観測時の非定常ゲインには一般化できない．また，一軸の離散カルマンフィルタでも定常ゲインによる比例・積分経路が得られるが，上の連続時間のゲインと一標本の離散ゲインの値は異なる．
+
+
+\subsection{真の姿勢とバイアスの誤差をゼロへ近づける時定数}
+\label{sec:true-error-modes}
+前節（\ref{sec:time-constant-target}節）で区別した真値誤差 $e_{\rm true}=\hat\theta-\theta$ と残留バイアス $\delta b=b-\hat b$ を用いる．MahonyなどのPI型では $y=\theta+d_a$ に対し，
+\[
+ \dot{\hat\theta}=\omega_m-\hat b+k_P(y-\hat\theta),\qquad
+ \dot{\hat b}=-k_I(y-\hat\theta)
+\]
+である．雑音を省くと真の誤差ダイナミクスは
+\[
+ \frac{d}{dt}
+ \begin{pmatrix}e_{\rm true}\\\delta b\end{pmatrix}
+ =
+ \begin{pmatrix}-k_P&1\\-k_I&0\end{pmatrix}
+ \begin{pmatrix}e_{\rm true}\\\delta b\end{pmatrix}
+ +\begin{pmatrix}k_P\\k_I\end{pmatrix}d_a
+ +\begin{pmatrix}0\\1\end{pmatrix}\dot b .
+\]
+正しい観測 $d_a=0$，一定バイアス $\dot b=0$，かつ $k_P,k_I>0$ なら，この二状態系の両誤差はゼロに漸近する．特性多項式は $s^2+k_Ps+k_I$ なので，実負の極 $-1/\tau_1,-1/\tau_2$ を選びたければ
+\[
+ k_P=\frac{1}{\tau_1}+\frac{1}{\tau_2},\qquad
+ k_I=\frac{1}{\tau_1\tau_2}
+\]
+と置ける．二つの時定数は姿勢とバイアスに一対一に対応するのではなく，連成した誤差状態の二つのモードに対応する．複素極の場合は実部が振動包絡線の減衰速度を決める．重根では $t\exp(-t/\tau_1)$ の項も現れるため，時定数経過後に誤差が必ず37\%になるわけではない．
+同じ比例ゲインでも，P型では残留バイアス $\delta b$ が定常姿勢偏差 $\delta b/k_P$ を残すが，PI型では正しい観測の下でこれを取り除ける．反対に持続する観測外乱や変動バイアスがあれば上の強制項が残る．例えば一定の $d_a$ があれば，PI型でも真の姿勢誤差は $d_a$ に収束する．
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=.92cm,y=.42cm,font=\small]
+\draw[->] (0,-1.6)--(0,11.4) node[above]{真の傾斜誤差 [度]};
+\draw[->] (0,0)--(10.7,0) node[right]{時間 [s]};
+\foreach \t in {2,4,6,8,10}{\draw (\t,0)--(\t,-.18) node[below]{\t};}
+\foreach \v in {2,4,6,8,10}{\draw[gray!30] (0,\v)--(10,\v);\node[left] at (0,\v){\v};}
+\draw[thick,orange!85!black,domain=0:10,samples=121] plot (\x,{.5+9.5*exp(-2*\x)});
+\draw[thick,blue,domain=0:10,samples=121] plot (\x,{(10-9*\x)*exp(-\x)});
+\draw[dashed,orange!85!black] (0,.5)--(10,.5);
+\node[anchor=west,orange!85!black] at (4.3,2.2){P型：定常偏差0.5度};
+\node[anchor=west,blue] at (4.3,-1.05){PI型：ゼロへ漸近};
+\end{tikzpicture}
+\caption{真の姿勢誤差の解析応答．初期誤差10度，残留バイアス1度毎秒，正しい観測．両方式の $k_P=2\,\mathrm{s}^{-1}$ を共通にし，PI型では $k_I=1\,\mathrm{s}^{-2}$ とした（重根の時定数1秒）．P型の時定数は0.5秒だが，定常偏差は消えない．}
+\end{figure}
+
+
+ここまでで，一軸ではバイアス既知ならP型，バイアスも推定するならPI型が，定常カルマンフィルタと対応することが分かった．しかしロボットの姿勢は一軸ではない．次章では，この帰還構造を三次元の回転にどう移すかを考える．
