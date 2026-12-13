@@ -25,7 +25,7 @@ METHODS = ("Complementary P", "Mahony PI", "Madgwick", "Fusion", "VQF",
            "MEKF calibrated", "VQF full 0.5s", "VQF full 3s", "Fusion bias",
            "Madgwick default", "MEKF NIS", "Gyro only")
 LIBRARY = {"Madgwick", "Fusion", "VQF"}
-MODES = ("native", "common-1deg", "common-3deg", "common-10deg")
+MODES = ("native", "norm", "common-1deg", "common-3deg", "common-10deg")
 
 
 def gyro_reference(gyro, initial):
@@ -82,10 +82,22 @@ def dataset(seed, scenario):
 
     singular = scenario == "singularity"
     truth, gyro, _, force, extra = simulate(seed, singular=singular, return_quaternion=True)
+    # Separate raw IMU, modeled nominal acceleration, and unknown acceleration.
+    # The nominal model here is an idealized synthetic body-frame signal,
+    # not a kinematic reconstruction from actual robot encoders.
     if scenario in ("translation", "singularity"):
-        force += extra
-    elif scenario == "residual10":
-        force += 0.1 * extra
+        force = force + extra  # uncompensated reference
+    elif scenario in ("perfect_compensation", "residual10", "unexpected"):
+        raw_force = force + extra
+        nominal = extra if scenario != "residual10" else 0.9 * extra
+        if scenario == "unexpected":
+            # Unmodeled acceleration, distinct from the nominal motion.
+            # An oblique pulse followed by a horizontal-only pulse.
+            unknown_w = np.zeros((len(TIME), 3))
+            unknown_w[(TIME >= 5) & (TIME < 6)] = [0.08, 0.0, 0.12]
+            unknown_w[(TIME >= 7) & (TIME < 8)] = [0.02, 0.0, 0.0]
+            raw_force += Rotation.from_quat(truth, scalar_first=True).inv().apply(unknown_w)
+        force = raw_force - nominal
     elif scenario == "norm_preserving":
         rotvec = np.zeros((len(TIME), 3))
         rotvec[:, 1] = np.deg2rad(5) * np.clip((TIME - 2) / 6, 0, 1)
@@ -122,11 +134,12 @@ def run(output, seeds, seed_start):
     output.mkdir(parents=True, exist_ok=True)
     rows = []
     # Separate short and long test conditions; no tuning on these seeds.
-    for scenario in ("rotation", "translation", "singularity", "residual10",
-                     "norm_preserving", "long_drift", "long_initial_error"):
+    for scenario in ("rotation", "translation", "singularity", "perfect_compensation",
+                     "residual10", "unexpected", "norm_preserving", "long_drift",
+                     "long_initial_error"):
         for mode in MODES:
             # Threshold sweep is an ablation, NOT a selection of the best result.
-            angle = None if mode == "native" else float(mode.split("-")[1][:-3])
+            angle = float(mode.split("-")[1][:-3]) if mode.startswith("common-") else None
             shared = angle is not None
             scores = {}
             mask_rates = []
@@ -135,7 +148,14 @@ def run(output, seeds, seed_start):
                 ref = continuous(truth[WINDOW:])
                 t = t[WINDOW:]
                 gyro_q = gyro_reference(gyro, initial)
-                weights = common_mask(gyro_q, force, angle) if shared else np.ones(len(force))
+                # Norm confidence must be evaluated AFTER nominal compensation.
+                # Norm and NIS can be used together in the norm mode.
+                if shared:
+                    weights = common_mask(gyro_q, force, angle)
+                elif mode == "norm":
+                    weights, _ = norm_weights(force)
+                else:
+                    weights = np.ones(len(force))
                 mask_rates.append(weights[WINDOW:].mean())
                 masks = {"all": np.ones(len(t), dtype=bool),
                          "early": t < (20 if scenario.startswith("long_") else 8),
@@ -159,7 +179,7 @@ def run(output, seeds, seed_start):
     with (output / "fair_scores.csv").open("w", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(["scenario", "mode", "method", "segment", "tilt_rmse_deg",
-                         "so3_rmse_deg", "external_acceptance_fraction"])
+                         "so3_rmse_deg", "mean_external_weight"])
         writer.writerows(rows)
     for scenario in ("translation", "singularity", "long_drift", "long_initial_error"):
         fig, axes = plt.subplots(1, 2, figsize=(12, 5), sharey=True)
