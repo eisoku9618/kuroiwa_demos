@@ -22,3 +22,9 @@
     python3 tex/RobotAttitude/code/comparison.py
 
 paired_motion.py は各200 Hz標本での回転・比力の真値から、固定バイアス、バイアスのランダムウォーク、白色計測雑音を含むIMUを生成する。両条件は真の初期姿勢、静止窓のバイアス推定、回転運動、雑音標本を共有する。全方式に加速度を連続供給する。大和らのPLLに基づく試作だけは磁気観測も使い、原著の外乱分類を二値判定に簡略化した。
+
+## 四元数での追加比較
+
+    python3 tex/RobotAttitude/code/quaternion_audit.py --output /tmp/robot-quaternion-audit
+
+通常軌道とピッチ90度で機体長手軸を360度回す軌道について、全方式の四元数成分、傾斜誤差、SO(3)測地距離の図と scores.csv を生成する。MEKF calibrated は生成器の白色雑音と初期バイアス平均の不確かさからQ/R/P0を構成する。並進加速度のモデル化は含まない。従来の図表は再現性のため保持する。9軸PLLは別枠の参考値である。
