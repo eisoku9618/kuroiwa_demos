@@ -21,7 +21,7 @@ def cross_matrix(v):
 def replay(method, gyro, force, weights, *, initial=INITIAL, return_quaternion=False,
            calibrated=False, gate_threshold=None, freeze_bias=False,
            project_vertical=False, trace=None, soft_gate=False,
-           kp=2.0, ki=1.0):
+           kp=2.0, ki=1.0, initial_sigma=1e-6):
     if soft_gate and gate_threshold is None:
         raise ValueError("soft gate requires a threshold")
     if gate_threshold is not None and not calibrated:
@@ -40,7 +40,7 @@ def replay(method, gyro, force, weights, *, initial=INITIAL, return_quaternion=F
         noise = np.diag([qg] * 3 + [qb] * 3)
         # Known initial attitude and uncertainty of the static bias average.
         bias_var = sigma_g**2 / WINDOW + qb * DT * (WINDOW + 1) * (2 * WINDOW + 1) / (6 * WINDOW)
-        cov = np.diag([1e-12] * 3 + [bias_var] * 3)
+        cov = np.diag([initial_sigma**2] * 3 + [bias_var] * 3)
     estimates = []
     for k in range(WINDOW, len(gyro)):
         h = attitude.inv().apply(UP)
