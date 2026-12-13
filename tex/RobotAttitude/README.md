@@ -28,3 +28,5 @@ paired_motion.py は各200 Hz標本での回転・比力の真値から、固定
     python3 tex/RobotAttitude/code/quaternion_audit.py --output /tmp/robot-quaternion-audit
 
 通常軌道とピッチ90度で機体長手軸を360度回す軌道について、全方式の四元数成分、傾斜誤差、SO(3)測地距離の図と scores.csv を生成する。MEKF calibrated は生成器の白色雑音と初期バイアス平均の不確かさからQ/R/P0を構成する。並進加速度のモデル化は含まない。従来の図表は再現性のため保持する。9軸PLLは別枠の参考値である。
+
+追加の `MEKF gated` は物理単位で校正した共分散からNISを計算し、自由度2のカイ二乗分布の99%点で棄却する。CIは `--seeds 10 --seed-start 10` を用い、`quaternion-audit` アーティファクトに図とCSVを保存する。初期方位が既知の合成試験であり、実機での再捕捉性能を保証するものではない。
