@@ -75,3 +75,7 @@ git clone https://github.com/zr-tex8r/BXjscls.git
 - https://github.com/tsgates/die
 
 が便利そう．
+
+## ロボットの姿勢推定
+
+[カルマンフィルタの導出](KalmanFilter/kf.tex)と[6軸IMUの姿勢推定：6方式の性能と調整](RobotAttitude/attitude.tex)を読む。後者の[図と数値例の再現手順](RobotAttitude/README.md)も参照されたい。

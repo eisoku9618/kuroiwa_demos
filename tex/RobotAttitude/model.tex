@@ -1,0 +1,70 @@
+\section{補正の時定数とカルマンゲインの関係}
+\label{sec:gain-equivalence}
+加速度から得た傾斜角を $y$，測定角速度を $\omega_m$ とする．
+まずバイアスが既知の一軸系に絞り，その補正済み角速度を $u_g$ とする．
+推定角 $\hat\theta$ に加速度由来の観測誤差を比例フィードバックすると，
+\begin{equation}\label{eq:robot-p}
+ \dot{\hat\theta}=u_g+k(y-\hat\theta),\qquad k=1/\tau
+\end{equation}
+となる．時定数 $\tau$ は観測誤差を修正する速さを表す．
+ゼロ初期値のもとで，ジャイロ積分角 $\theta_g=u_g/s$ を使うと，
+\begin{equation}\label{eq:robot-transfer}
+ \hat\theta(s)=\frac{s}{s+k}\theta_g(s)+\frac{k}{s+k}y(s).
+\end{equation}
+二つの伝達関数の和が1であるため，両センサが真の姿勢を正しく表せば，合成出力は真の姿勢に一致する．時定数は姿勢そのものの遅延ではない．
+
+\subsection{一状態の定常カルマンフィルタ}
+独立な連続白色雑音強度 $q_g,r$ を仮定する．$P$ を推定誤差分散とすると，定常Riccati方程式（Kalman・Bucy\hyperlink{ref-kb}{[8]}）は
+\begin{equation}
+ 0=q_g-P^2/r,\qquad K=P/r=\sqrt{q_g/r}=1/\tau.
+\end{equation}
+したがって式\eqref{eq:robot-p}と同じゲインを得られる．時定数を指定し，$q_g/r=1/\tau^2$ を逆算できるが，真の雑音強度と異なるなら最小分散の意味での最適性は保証されない．
+
+\subsection{バイアスを含めた二状態系}
+姿勢角とジャイロバイアスを状態とする．$q_b$ はバイアスのランダムウォーク強度とし，観測は角度である．
+\begin{equation}
+ A=\begin{pmatrix}0&-1\\0&0\end{pmatrix},\quad H=(1,0),\quad
+ Q=\operatorname{diag}(q_g,q_b),\quad R=r.
+\end{equation}
+定常ゲインを求めるために，角度とバイアスの誤差共分散 $P=(p_{ij})$ をRiccati方程式に代入する．
+\begin{align}
+ 0&=AP+PA^{\mathsf T}+Q-PH^{\mathsf T}r^{-1}HP,\\
+ 0&=-2p_{12}+q_g-p_{11}^2/r,\\
+ 0&=-p_{22}-p_{11}p_{12}/r,\\
+ 0&=q_b-p_{12}^2/r.
+\end{align}
+安定化解では $p_{12}=-\sqrt{q_b r}$ となる．ゲインを $K=(k_P,-k_I)^{\mathsf T}$ と書き直すと，
+\begin{equation}\label{eq:robot-inverse}
+ k_I=\sqrt{q_b/r},\qquad k_P=\sqrt{q_g/r+2k_I}.
+\end{equation}
+推定器の誤差の特性多項式は $s^2+k_Ps+k_I$ である．固有角周波数を $\omega_n$，減衰係数を $\zeta$ とすれば，$k_P=2\zeta\omega_n$，$k_I=\omega_n^2$ である．
+式\eqref{eq:robot-inverse}を逆に解くと，
+\begin{equation}
+ q_b/r=k_I^2,\qquad q_g/r=k_P^2-2k_I\geq0.
+\end{equation}
+この対角白色雑音モデルでは $\zeta\geq1/\sqrt{2}$ という制約が得られる．これは全てのMEKFの制約ではない．一方，直接ゲインを設計するPIオブザーバは正の $k_P,k_I$ により局所安定な極を自由に選べる．
+
+周期 $\Delta t$ での一次補正率 $K_d=1-\exp(-\Delta t/\tau)$ は連続極と同じ減衰をもつ．離散ランダムウォークの定常分散式より $Q_d/R_d=K_d^2/(1-K_d)$ となる．連続雑音強度を1標本の分散に直接代入しない．定常時の等価性は，可変周期，欠測後の共分散増大，三次元の大回転にはそのまま移せない．
+\begin{figure}[H]
+\centering\includegraphics[width=.84\linewidth]{figures/01_complementary_frequency.png}
+\caption{一軸の理想周波数応答．同期した真の姿勢への二経路の伝達関数を加えると全周波数で1（0 dB）となる．}
+\end{figure}
+\begin{figure}[H]
+\centering\includegraphics[width=.84\linewidth]{figures/02_riccati_feasible_region.png}
+\caption{独立雑音を仮定した逆設計の許容域．横軸は減衰係数，負の雑音強度を要求する領域は実現できない．}
+\end{figure}
+
+\subsection{一定時間だけ加速したら，誤差はどこに残るか}
+水平姿勢に横向きの加速度 $0.2g$ が残ると，見かけの傾斜は $\arctan(0.2)=11.31$ 度だが，比力ノルムの増加は1.98\%に過ぎない．一次相補の時定数を $\tau$ とすると，長さ $T$ の矩形外乱の終了時に見かけの傾斜の $1-\exp(-T/\tau)$ 倍だけ誤る．積分付きでは姿勢誤差に加え，バイアス推定値にも外乱が残る．
+\begin{figure}[H]\centering
+\includegraphics[width=.82\linewidth]{figures/03_norm_gate.png}
+\caption{横加速度とノルムの増加率，見かけの傾斜の関係（解析例）．}
+\end{figure}
+\begin{figure}[H]\centering
+\includegraphics[width=.82\linewidth]{figures/04_pulse_response.png}
+\caption{2秒の矩形外乱に対する一次相補の応答．速い補正ほど外乱中の誤差も速く増える．}
+\end{figure}
+\begin{figure}[H]\centering
+\includegraphics[width=.82\linewidth]{figures/05_bias_contamination.png}
+\caption{PI型の一軸数値例．外乱時刻が既知の理想ゲートと比較する．バイアス更新だけを止めても姿勢の比例補正は残る．}
+\end{figure}
