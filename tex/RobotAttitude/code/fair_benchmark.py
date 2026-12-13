@@ -205,7 +205,7 @@ def run(output, seeds, seed_start):
             ax.set_xlabel("SO(3) RMSE [deg]")
             ax.grid(axis="x", alpha=.3)
         fig.tight_layout()
-        fig.savefig(output / f"{scenario}.png", dpi=150)
+        fig.savefig(output / f"{scenario}.svg", dpi=150)
         plt.close(fig)
 
 

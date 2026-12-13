@@ -182,7 +182,7 @@ def main():
     norm_axes[0].legend(loc="upper right", fontsize=8)
     fig_norm.tight_layout()
     fig_norm.savefig(
-        Path(__file__).resolve().parents[1] / "figures/norm_confidence.png", dpi=180
+        Path(__file__).resolve().parents[1] / "figures/norm_confidence.pdf", dpi=180
     )
     for col, title in enumerate(("Rotation only", "Rotation + translation")):
         axes[0, col].set_title(title)
@@ -208,7 +208,7 @@ def main():
     handles, labels = axes[0, 0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=4, fontsize=9)
     fig.tight_layout(rect=(0, 0.09, 1, 1))
-    fig.savefig(Path(__file__).resolve().parents[1] / "figures/comparison.png", dpi=180)
+    fig.savefig(Path(__file__).resolve().parents[1] / "figures/comparison.pdf", dpi=180)
     rmse = np.sqrt(scores / 10)
     for adaptive, mode in enumerate(("baseline", "weighted")):
         print(mode, "  rotation: all/pulse/after   translation: all/pulse/after (deg)")

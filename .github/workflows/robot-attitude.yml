@@ -15,10 +15,13 @@ permissions:
 
 jobs:
   build:
+    needs: verify
     uses: ./.github/workflows/publish-article.yml
     with:
       source: tex/RobotAttitude/attitude.tex
       artifact: robot-attitude
+      figures_artifact: robot-attitude-figures
+      figures_dir: tex/RobotAttitude/figures
 
   verify:
     runs-on: ubuntu-24.04
@@ -33,9 +36,13 @@ jobs:
         run: |
           python -m pip install numpy==2.3.5 scipy==1.17.0 matplotlib==3.10.8 ahrs==0.4.0 imufusion==1.3.4 vqf==2.1.2
           python tex/RobotAttitude/code/generate_figures.py
-          python tex/RobotAttitude/code/sequence.py
-          python tex/RobotAttitude/code/comparison.py
           python tex/RobotAttitude/code/quaternion_audit.py --output /tmp/quaternion-audit --seeds 10 --seed-start 10
+      - name: Upload generated vector figures
+        uses: actions/upload-artifact@v4
+        with:
+          name: robot-attitude-figures
+          path: tex/RobotAttitude/figures/*.pdf
+          if-no-files-found: error
       - name: Upload quaternion comparison
         uses: actions/upload-artifact@v4
         with:

@@ -98,7 +98,7 @@ def main():
         ax.grid(alpha=0.2)
     axes[-1].set_xlabel("time [s]")
     fig.tight_layout()
-    fig.savefig(Path(__file__).resolve().parents[1] / "figures/sequence.png", dpi=160)
+    fig.savefig(Path(__file__).resolve().parents[1] / "figures/sequence.pdf", dpi=160)
     print("seed gated tilt_RMSE_deg peak_deg")
     for row in results:
         print("%d %d %.4f %.4f" % row)

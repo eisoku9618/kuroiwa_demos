@@ -112,7 +112,7 @@ def run(output, seeds, seed_start=0):
                 handles, labels = axes[0].get_legend_handles_labels()
                 fig.legend(handles, labels, ncol=3, loc="lower center", fontsize=8)
                 fig.tight_layout(rect=(0, .07, 1, 1))
-                fig.savefig(output / f"{scenario}_{condition}_{mode}.png", dpi=140)
+                fig.savefig(output / f"{scenario}_{condition}_{mode}.svg", dpi=140)
                 plt.close(fig)
     with (output / "scores.csv").open("w", newline="") as file:
         writer = csv.writer(file)

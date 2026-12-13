@@ -203,12 +203,12 @@ MEKF（NIS棄却） & 0.41 & 0.26 & 1.68 & 0.87\\
 \section{ロボットに適用する：起動時に決められる量}
 前章までの比較では既知の初期姿勢を使った．実機ではその初期値をどう得るのか．まず起動時の静止窓で，観測できる初期姿勢とジャイロバイアスを決める．世界座標 $W$ の上向き単位ベクトルを $u$，重力を $-gu$，IMU座標から世界座標への回転を $R$ とする．センサ軸は既知の取付回転で胴体軸に合わせる．IMU位置の世界加速度を $a$ とすると，加速度計の比力は $f=R^\mathsf{T}(a+gu)$ である．机上に上向きに置いたセンサは正の $g$ を返す．
 \begin{figure}[H]
-\centering\includegraphics[width=.84\linewidth]{figures/frames.png}
+\centering\includegraphics[width=.84\linewidth]{figures/frames.pdf}
 \caption{座標と比力．左は支持点とIMUの相対位置，右は水平加速時の比力の成分を示す．}
 \end{figure}
 例として200 Hzで2秒間，角速度の大きさとばらつき，比力の平均ノルムと方向の散らばりを調べる．両足荷重・関節速度も利用する．閾値は実機の温度範囲，振動，想定バイアスを含めて校正する．等速旋回や一定並進加速度では小さい分散だけで静止を証明できない．
 \begin{figure}[H]
-\centering\includegraphics[width=.84\linewidth]{figures/startup.png}
+\centering\includegraphics[width=.84\linewidth]{figures/startup.pdf}
 \caption{静止窓の採否．条件を外れたら窓を取り直す．}
 \end{figure}
 採用した比力平均の単位方向 $(x,y,z)$ から，ZYX順でロールを $\operatorname{atan2}(y,z)$，ピッチを $\operatorname{atan2}(-x,\sqrt{y^2+z^2})$ と置く．ヨーの初期値は座標の約束としてゼロとする．鉛直まわりに全体を回しても重力観測は変化しない．真の角速度をゼロとおける場合だけジャイロ平均を3軸バイアスの初期値にする．静止姿勢の鉛直軸バイアスは傾斜観測だけでは決まらない．加速度バイアスと傾きも一姿勢だけでは分離できない．
@@ -227,13 +227,13 @@ $\dot R=R[\boldsymbol{\omega}]_\times$ を使って二階微分すると，接�
 固定接触点を仮定できるなら $\mathbf a_F^W=0$ なので，括弧内の負値が機体座標でのIMU加速度となる．滑りや着地で拘束が破れると，差し引き後の比力には接触点加速度に起因する残差が入る．接地信頼度に応じて姿勢補正およびバイアス推定の重みを下げる．単に足元が傾いているだけでは固定接触点の仮定は破れない．
 固定台上の腕なら，台座から順運動学を二階微分してIMU位置の加速度を計算できる．浮遊ベースでは関節角だけで並進加速度は決まらず，式\eqref{eq:robot-foot}で選んだ支持点が静止しているという追加情報が要る．補償値を $c=a_{\rm nom}$ として $v=f-c=f_c$ を形成し，その向きを鉛直の候補にする．足の角を支点に転がるとき，足裏中央は固定点ではない．左右脚の予測差と荷重変化を記録すれば，どの仮定が破れたか追跡できる．エンコーダの二階差分と角加速度は雑音を増幅する．平滑化後の時刻にIMUを同期し，遅延を含めて残差を評価する．
 \begin{figure}[H]
-\centering\includegraphics[width=.84\linewidth]{figures/06_robot_pipeline.png}
+\centering\includegraphics[width=.84\linewidth]{figures/06_robot_pipeline.pdf}
 \caption{推定器への入力経路．比力から予測加速度を引き，接触信頼度は補正とバイアス推定に別々に渡す．}
 \end{figure}
 \section{補正を止め，歩行中に再開する}
 予測鉛直 $h=\hat R^\mathsf{T}u$ と観測鉛直 $m=v/\|v\|$ の角度，比力ノルム，足圧，左右足が与える速度の不一致を監視する．衝突時の飽和，欠測，ゼロノルムは正規化前に棄却する．角度だけを判定に使うと，長い欠測の後には姿勢予測がずれていても観測を棄却し続ける．
 \begin{figure}[H]
-\centering\includegraphics[width=.84\linewidth]{figures/gate.png}
+\centering\includegraphics[width=.84\linewidth]{figures/gate.pdf}
 \caption{支持脚切替後の復帰．姿勢とバイアスで異なる連続確認時間を使う．}
 \end{figure}
 比例積分型では補正角速度を $w k_P(m\times h)$，バイアス変化率を $-w_b k_I(m\times h)$ とする．疑わしい接地では $w_b=0$ として積分を止め，$0\leq w\leq1$ で姿勢の補正を弱める．着地直後は両方をゼロにしてジャイロで進める．安定荷重と残差が連続して戻ったら $w$ を徐々に上げ，積分はさらに長い窓の後に戻す．長時間の空中動作後には再静止で傾斜を再取得し，ヨーを保つ．緩い滑りは判定を通ることがある．補償後の一定加速度を傾きから分離するには独立な情報が要る．

@@ -43,7 +43,7 @@ MEKF & 回転誤差とバイアスの共分散を伝播 & 方向別分散と欠�
 \section{補足：回転だけの場合と，並進加速度が重なる場合}
 シミュレーションではジャイロと加速度計を機体の回転中心に置く．機体は最初の2秒間静止し，続く10秒間は同じ三軸回転を行う．左の試行では回転中心を固定する．右では4～8秒間だけ世界の水平一軸に加速・減速を与える．姿勢の真値とセンサ雑音を左右で共有し，並進加速度だけを変えた．
 \begin{figure}[H]\centering
-\includegraphics[width=.98\linewidth]{figures/comparison.png}
+\includegraphics[width=.98\linewidth]{figures/comparison.pdf}
 \caption{合成IMU（乱数種0）．左は回転のみ，右は同じ回転に並進加速度を追加．上からロール，ピッチ，真の鉛直との角度誤差，世界水平軸の真の加速度．上二段の黒破線は姿勢真値で，重なる線はほぼ一致している．各線はノルム適応ありの推定．三段目は微小な誤差を見るため左右の縦軸が異なる．橙色は右列で加速・減速した時間．PLLのみ地磁気も使用．}
 \label{fig:synthetic-comparison}
 \end{figure}

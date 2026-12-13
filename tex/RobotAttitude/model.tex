@@ -5,21 +5,21 @@
 \subsection{一定時間だけ加速したら，誤差はどこに残るか}
 水平姿勢に横向きの加速度 $0.2g$ が残ると，見かけの傾斜は $\arctan(0.2)=11.31$ 度だが，比力ノルムの増加は1.98\%に過ぎない．一次相補の時定数を $\tau$ とすると，長さ $T$ の矩形外乱の終了時に見かけの傾斜の $1-\exp(-T/\tau)$ 倍だけ誤る．積分付きでは姿勢誤差に加え，バイアス推定値にも外乱が残る．
 \begin{figure}[H]\centering
-\includegraphics[width=.82\linewidth]{figures/03_norm_gate.png}
+\includegraphics[width=.82\linewidth]{figures/03_norm_gate.pdf}
 \caption{横加速度とノルムの増加率，見かけの傾斜の関係（解析例）．}
 \end{figure}
 水平加速を $a_x$ とすると，見かけの傾きは $\arctan(a_x/g)$，ノルム変化率は $\sqrt{1+(a_x/g)^2}-1$．小さな水平加速では，前者は加速度にほぼ比例するが，後者は二乗に比例する．鉛直加速ではノルムだけが変わり，鉛直方向が正しくても補正を弱めることがある．また世界座標で $a/g=(\sin\phi,0,\cos\phi-1)$ を加えると，比力の方向は $\phi$ だけ傾くのに大きさはちょうど $g$ のままである．方向残差や運動学に基づく加速度補償も併用する理由がここにある．
 \begin{figure}[H]\centering
-\includegraphics[width=.90\linewidth]{figures/norm_confidence.png}
+\includegraphics[width=.90\linewidth]{figures/norm_confidence.pdf}
 \caption{後述の合成試験（図\ref{fig:synthetic-comparison}）と同じ観測（種0）．上は直近20標本の比力ノルム平均の偏差，下はそこから計算した信頼度．青は回転のみ，橙は並進あり．背景色は並進あり試行で水平加速を与えた区間で，重みの計算には使っていない．}
 \end{figure}
 矩形外乱に対する下図の解析曲線は固定ゲインの基準応答である．信頼度をほぼ一定の $w$ に下げた区間では，一次相補が取り込む割合は $1-\exp(-wT/\tau)$ に減る．$w$ が途中で変わる場合も，矩形の偽傾斜に対する同じ割合は $1-\exp(-\int_0^T w(t)\,dt/\tau)$ となる．外乱が去って $w$ が1に戻ると，残った姿勢誤差は元の時定数で減衰する．積分で学習したバイアスは，その後も推定に影響する．
 \begin{figure}[H]\centering
-\includegraphics[width=.82\linewidth]{figures/04_pulse_response.png}
+\includegraphics[width=.82\linewidth]{figures/04_pulse_response.pdf}
 \caption{2秒の矩形外乱に対する一次相補の応答．速い補正ほど外乱中の誤差も速く増える．}
 \end{figure}
 \begin{figure}[H]\centering
-\includegraphics[width=.82\linewidth]{figures/05_bias_contamination.png}
+\includegraphics[width=.82\linewidth]{figures/05_bias_contamination.pdf}
 \caption{PI型の一軸数値例．外乱時刻が既知の理想ゲートと比較する．バイアス更新だけを止めても姿勢の比例補正は残る．}
 \end{figure}
 
