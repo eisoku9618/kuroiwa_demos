@@ -11,7 +11,7 @@ from vqf import VQF
 LIBRARY_METHODS = ("Madgwick", "Fusion", "VQF")
 
 
-def replay_library(method, gyro, force):
+def replay_library(method, gyro, force, weights):
     q = INITIAL.as_quat(scalar_first=True)
     bias = gyro[:WINDOW].mean(axis=0)
     if method == "Madgwick":
@@ -42,12 +42,27 @@ def replay_library(method, gyro, force):
         estimates.append(Rotation.from_quat(q, scalar_first=True).inv().apply(UP))
         omega = gyro[k] - bias
         acc = force[k]
+        w = weights[k]
         if method == "Madgwick":
+            estimator.gain = 0.05 * w
             q = estimator.updateIMU(q, gyr=omega, acc=acc)
         elif method == "Fusion":
             estimator.update_no_magnetometer(np.rad2deg(omega), acc)
-            q = estimator.get_quaternion()
+            updated = estimator.get_quaternion()
+            if w < 1:
+                # Fusion uses normalized Euler integration. Reproduce its gyro-only
+                # step, then scale only the rotation accepted by its native gate.
+                prior = Rotation.from_quat(q, scalar_first=True)
+                predicted = prior * Rotation.from_quat(np.r_[omega * DT / 2, 1.0])
+                full = Rotation.from_quat(updated, scalar_first=True)
+                delta = (predicted.inv() * full).as_rotvec()
+                updated = (predicted * Rotation.from_rotvec(w * delta)).as_quat(
+                    scalar_first=True
+                )
+                estimator.set_quaternion(updated)
+            q = updated
         else:
+            estimator.setTauAcc(0.5 / np.sqrt(w))
             estimator.updateGyr(omega)
             estimator.updateAcc(acc * 9.80665)
             q = estimator.getQuat6D()

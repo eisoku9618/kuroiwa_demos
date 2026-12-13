@@ -1,4 +1,4 @@
-"""Compare six attitude updates on paired trajectories with continuous observations."""
+"""Compare baseline and norm-adaptive IMU estimators on paired trajectories."""
 
 from pathlib import Path
 
@@ -18,7 +18,7 @@ def cross_matrix(v):
     return np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
 
 
-def replay(method, gyro, force):
+def replay(method, gyro, force, weights):
     attitude = INITIAL
     bias = gyro[:WINDOW].mean(axis=0)
     # Continuous design r=1, kp=2, ki=1: local steady tilt/bias covariance.
@@ -36,7 +36,7 @@ def replay(method, gyro, force):
             e /= np.linalg.norm(e)
             basis = np.array([e, np.cross(h, e)])
             H = np.column_stack([basis @ cross_matrix(h), np.zeros((2, 3))])
-            V = np.eye(2) / DT
+            V = np.eye(2) / (DT * weights[k])
             gain = np.linalg.solve(H @ cov @ H.T + V, H @ cov).T
             dx = gain @ (basis @ (m - h))
             attitude = attitude * Rotation.from_rotvec(dx[:3])
@@ -47,7 +47,7 @@ def replay(method, gyro, force):
             reset[:3, :3] -= cross_matrix(dx[:3]) / 2
             cov = reset @ cov @ reset.T
         else:
-            residual = np.cross(m, h)
+            residual = weights[k] * np.cross(m, h)
             correction = 2 * residual
             if method == "Mahony PI":
                 bias = bias - DT * residual
@@ -68,48 +68,80 @@ def roll_pitch(vertical):
     return np.rad2deg([np.arctan2(y, z), np.arctan2(-x, np.hypot(y, z))])
 
 
+def norm_weights(force):
+    """Causal confidence for samples in g, calibrated on the initial rest window."""
+    norms = np.linalg.norm(force, axis=1)
+    length = round(0.1 / DT)
+    padded = np.pad(norms, (length - 1, 0), mode="edge")
+    smoothed = np.convolve(padded, np.ones(length) / length, mode="valid")
+    # Independent simulated rest noise; estimate the standard error of the mean.
+    sigma = max(np.std(norms[:WINDOW], ddof=1) / np.sqrt(length), 1e-9)
+    excess = np.maximum(np.abs(smoothed - 1) / (3 * sigma) - 1, 0)
+    return np.maximum(0.05, 1 / (1 + excess**2)), smoothed
+
+
 def main():
     t = TIME[WINDOW:]
     names = (*METHODS, "PLL (9-axis)")
     fig, axes = plt.subplots(
         4, 2, figsize=(9, 8.0), sharex=True, height_ratios=[1, 1, 1, 0.55]
     )
-    scores = np.zeros((2, len(names), 2))
+    scores = np.zeros((2, 2, len(names), 3))
+    fig_norm, norm_axes = plt.subplots(2, 1, figsize=(7.0, 3.4), sharex=True)
+    during = (t >= 4) & (t < 8)
+    after = t >= 8
     for seed in range(10):
         truth, gyro, magnetic, base, extra = simulate(seed)
         reference = truth[WINDOW:]
         for col, force in enumerate((base, base + extra)):
-            for i, name in enumerate(names):
-                if name == "PLL (9-axis)":
-                    vertical = replay_pll(gyro, force, magnetic)
-                elif name in LIBRARY_METHODS:
-                    vertical = replay_library(name, gyro, force)
-                else:
-                    vertical = replay(name, gyro, force)
-                assert np.allclose(vertical[0], reference[0], atol=1e-7)
-                assert np.allclose(np.linalg.norm(vertical, axis=1), 1, atol=1e-6)
-                err = np.rad2deg(
-                    np.arctan2(
-                        np.linalg.norm(np.cross(vertical, reference), axis=1),
-                        np.sum(vertical * reference, axis=1),
-                    )
-                )
-                scores[col, i] += [
-                    np.mean(err**2),
-                    np.mean(err[(t >= 4) & (t < 8)] ** 2),
-                ]
-                if seed == 0:
-                    for row, curve in enumerate((*roll_pitch(vertical), err)):
-                        axes[row, col].plot(
-                            t,
-                            curve,
-                            label=name,
-                            lw=1.25,
-                            linestyle=("-", "--", ":", "-.", "-", "--", "-.")[i],
+            measured_weights, smoothed = norm_weights(force)
+            if seed == 0:
+                label = ("Rotation only", "Rotation + translation")[col]
+                norm_axes[0].plot(t, (smoothed[WINDOW:] - 1) * 100, label=label)
+                norm_axes[1].plot(t, measured_weights[WINDOW:], label=label)
+            for adaptive, weights in enumerate((np.ones(len(force)), measured_weights)):
+                for i, name in enumerate(names):
+                    if name == "PLL (9-axis)":
+                        vertical = replay_pll(gyro, force, magnetic, weights)
+                    elif name in LIBRARY_METHODS:
+                        vertical = replay_library(name, gyro, force, weights)
+                    else:
+                        vertical = replay(name, gyro, force, weights)
+                    assert np.allclose(vertical[0], reference[0], atol=1e-7)
+                    assert np.allclose(np.linalg.norm(vertical, axis=1), 1, atol=1e-6)
+                    err = np.rad2deg(
+                        np.arctan2(
+                            np.linalg.norm(np.cross(vertical, reference), axis=1),
+                            np.sum(vertical * reference, axis=1),
                         )
+                    )
+                    scores[adaptive, col, i] += [
+                        np.mean(err**2),
+                        np.mean(err[during] ** 2),
+                        np.mean(err[after] ** 2),
+                    ]
+                    if seed == 0 and adaptive:
+                        for row, curve in enumerate((*roll_pitch(vertical), err)):
+                            axes[row, col].plot(
+                                t,
+                                curve,
+                                label=name,
+                                lw=1.25,
+                                linestyle=("-", "--", ":", "-.", "-", "--", "-.")[i],
+                            )
             if seed == 0:
                 for row, curve in enumerate(roll_pitch(reference)):
                     axes[row, col].plot(t, curve, "k--", label="Truth", lw=1.4)
+    norm_axes[0].set_ylabel("Norm deviation [%]")
+    norm_axes[1].set(ylabel="Confidence w", xlabel="Time [s]", ylim=(-0.03, 1.07))
+    for ax in norm_axes:
+        ax.axvspan(4, 8, color="orange", alpha=0.1)
+        ax.grid(alpha=0.22)
+    norm_axes[0].legend(loc="upper right", fontsize=8)
+    fig_norm.tight_layout()
+    fig_norm.savefig(
+        Path(__file__).resolve().parents[1] / "figures/norm_confidence.png", dpi=180
+    )
     for col, title in enumerate(("Rotation only", "Rotation + translation")):
         axes[0, col].set_title(title)
         for row, label in enumerate(("Roll [deg]", "Pitch [deg]", "Tilt error [deg]")):
@@ -136,8 +168,10 @@ def main():
     fig.tight_layout(rect=(0, 0.09, 1, 1))
     fig.savefig(Path(__file__).resolve().parents[1] / "figures/comparison.png", dpi=180)
     rmse = np.sqrt(scores / 10)
-    for i, name in enumerate(names):
-        print(name, *rmse[:, i, :].flatten().round(4))
+    for adaptive, mode in enumerate(("baseline", "weighted")):
+        print(mode, "  rotation: all/pulse/after   translation: all/pulse/after (deg)")
+        for i, name in enumerate(names):
+            print(name, *rmse[adaptive, :, i, :].flatten().round(4))
 
 
 if __name__ == "__main__":

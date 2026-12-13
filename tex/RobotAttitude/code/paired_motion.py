@@ -35,14 +35,16 @@ def simulate(seed):
     return gravity, gyro, magnetic, force, extra_force
 
 
-def replay_pll(gyro, force, magnetic):
+def replay_pll(gyro, force, magnetic, weights):
     """9-axis reference: Yamato feedback law with binary vector rejection."""
     q = INITIAL
     bias = gyro[:WINDOW].mean(axis=0)
     integral = np.zeros(3)
     references = np.stack([UP, FIELD])
     estimates = []
-    for w, a, m in zip(gyro[WINDOW:], force[WINDOW:], magnetic[WINDOW:]):
+    for w, a, m, confidence in zip(
+        gyro[WINDOW:], force[WINDOW:], magnetic[WINDOW:], weights[WINDOW:]
+    ):
         expected = q.inv().apply(references)
         estimates.append(expected[0])
         measured = np.stack([a, m])
@@ -51,6 +53,10 @@ def replay_pll(gyro, force, magnetic):
             np.linalg.norm(measured - expected, axis=1) <= 0.08
         )
         directions = np.where(accepted[:, None], measured / norms[:, None], expected)
+        if accepted[0] and confidence < 1:
+            # Blend only the accepted gravity direction. Keep magnetometer data intact.
+            direction = expected[0] + confidence * (directions[0] - expected[0])
+            directions[0] = direction / np.linalg.norm(direction)
         observed, _ = Rotation.align_vectors(references, directions)
         error = (q.inv() * observed).as_quat(canonical=True)[:3]
         q = q * Rotation.from_rotvec((w - bias + integral + 5 * error) * DT)
