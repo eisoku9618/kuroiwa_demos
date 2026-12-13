@@ -13,11 +13,19 @@ def horizontal_acceleration(t):
     return np.where((t >= 4) & (t < 8), 0.2 * np.sin((t - 4) * np.pi / 2), 0.0)
 
 
-def simulate(seed):
+def simulate(seed, *, singular=False, return_quaternion=False):
     rng = np.random.default_rng(seed)
     age = np.maximum(TIME - TIME[WINDOW], 0)
     omega = 0.22 * np.sin(age[:, None] * np.array([1.0, 1.3, 0.8]))
     q = INITIAL
+    if singular:
+        # Pitch 90 degrees, turn around the body's longitudinal axis,
+        # then pitch back; integrate body rates, not Euler angles.
+        q = Rotation.identity()
+        omega[:] = 0
+        omega[(TIME >= 2) & (TIME < 4), 1] = np.pi / 4
+        omega[(TIME >= 4) & (TIME < 8), 0] = np.pi / 2
+        omega[(TIME >= 8) & (TIME < 10), 1] = -np.pi / 4
     attitudes = []
     for w in omega:
         attitudes.append(q.as_quat())
@@ -32,12 +40,12 @@ def simulate(seed):
     acceleration = np.zeros_like(omega)
     acceleration[:, 0] = horizontal_acceleration(TIME)
     extra_force = truth.inv().apply(acceleration)
-    return gravity, gyro, magnetic, force, extra_force
+    return (truth.as_quat(scalar_first=True) if return_quaternion else gravity), gyro, magnetic, force, extra_force
 
 
-def replay_pll(gyro, force, magnetic, weights):
+def replay_pll(gyro, force, magnetic, weights, *, initial=INITIAL, return_quaternion=False):
     """9-axis reference: Yamato feedback law with binary vector rejection."""
-    q = INITIAL
+    q = initial
     bias = gyro[:WINDOW].mean(axis=0)
     integral = np.zeros(3)
     references = np.stack([UP, FIELD])
@@ -46,7 +54,7 @@ def replay_pll(gyro, force, magnetic, weights):
         gyro[WINDOW:], force[WINDOW:], magnetic[WINDOW:], weights[WINDOW:]
     ):
         expected = q.inv().apply(references)
-        estimates.append(expected[0])
+        estimates.append(q.as_quat(scalar_first=True) if return_quaternion else expected[0])
         measured = np.stack([a, m])
         norms = np.linalg.norm(measured, axis=1)
         accepted = (abs(norms - 1) <= 0.06) & (
