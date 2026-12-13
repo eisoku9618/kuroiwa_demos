@@ -1,17 +1,17 @@
-この章では三つの観点を整理する．\textbf{周波数で分ける，角速度へ帰還する，推定誤差分散を最小化する，という三つは排他的な推定器の分類ではない．} 周波数は信号の特性を見る方法，帰還は推定器の実装構造，分散最小化はゲインの設計基準であり，三つを同じ推定器で同時に満たせる．
+この章では三つの観点を整理する．\textbf{周波数で分ける，角速度へフィードバックする，推定誤差分散を最小化する，という三つは排他的な推定器の分類ではない．} 周波数は信号の特性を見る方法，フィードバックは推定器の実装構造，分散最小化はゲインの設計基準であり，三つを同じ推定器で同時に満たせる．
 \begin{figure}[H]\centering
 \begin{tikzpicture}[font=\small,blk/.style={draw,rounded corners,fill=blue!5,align=center,text width=3.65cm,minimum height=1.45cm},common/.style={draw,rounded corners,fill=orange!9,align=center,text width=10.7cm,minimum height=1.0cm}]
 \node[blk] (a) at (0,0) {\textbf{周波数で分ける}\\相補フィルタの\\帯域・時定数};
-\node[blk] (b) at (4.45,0) {\textbf{角速度へ帰還する}\\角度・方向の残差\\比例またはPI補正};
+\node[blk] (b) at (4.45,0) {\textbf{角速度へフィードバックする}\\角度・方向の残差\\比例またはPI補正};
 \node[blk] (c) at (8.9,0) {\textbf{分散を最小化する}\\カルマンフィルタ\\雑音からゲインを選ぶ};
 \node[common] (same) at (4.45,-2.25) {一軸・既知バイアス・定常の共通推定器\\$\dot{\hat\theta}=u_g+k(y-\hat\theta),\quad k=\sqrt{q_g/r}=1/\tau$};
 \draw[->] (a)--(same.north west);\draw[->] (b)--(same.north);\draw[->] (c)--(same.north east);
-\node[blk] (p) at (0,-4.65) {四元数のP型\\固定バイアス\\外積による比例帰還};
-\node[blk] (pi) at (4.45,-4.65) {MahonyのPI型\\比例帰還と\\バイアス推定};
+\node[blk] (p) at (0,-4.65) {四元数のP型\\固定バイアス\\外積による比例フィードバック};
+\node[blk] (pi) at (4.45,-4.65) {MahonyのPI型\\比例フィードバックと\\バイアス推定};
 \node[blk] (kf) at (8.9,-4.65) {MEKF\\方向別共分散と\\時変カルマンゲイン};
 \draw[->] (same.south west)--(p);\draw[->] (same.south)--(pi);\draw[->] (same.south east)--(kf);
 \end{tikzpicture}
 \caption{三つの設計・実装の観点と共通の一軸モデル．下段は三次元化・バイアス推定・ゲインの扱いを比較する本稿の主対象であり，上段と一対一に対応する排他的な分類ではない．}
 \label{fig:taxonomy}
 \end{figure}
-式\eqref{eq:robot-transfer}と式\eqref{eq:robot-p}は周波数表現と角速度帰還が同じ推定器を表すことを示した．最小分散条件を課した定常ゲインも同じ構造に帰着する．三次元では外積と四元数による非線形帰還に拡張でき，バイアス推定を加えるとMahony PIになる．一方MEKFは誤差状態の共分散を伝播して方向別・時変のゲインを決める．大和らとAllgeuerらは観測姿勢を構築するPI型の対照例として扱う．Madgwick，Fusion，VQF等の実装上の工夫は付録\ref{sec:extended-bench}節に分離し，本筋はP型・Mahony・MEKFに絞る．
+式\eqref{eq:robot-transfer}と式\eqref{eq:robot-p}は周波数表現と角速度フィードバックが同じ推定器を表すことを示した．最小分散条件を課した定常ゲインも同じ構造に帰着する．三次元では外積と四元数による非線形フィードバックに拡張でき，バイアス推定を加えるとMahony PIになる．一方MEKFは誤差状態の共分散を伝播して方向別・時変のゲインを決める．大和らとAllgeuerらは観測姿勢を構築するPI型の対照例として扱う．Madgwick，Fusion，VQF等の実装上の工夫は付録\ref{sec:extended-bench}節に分離し，本筋はP型・Mahony・MEKFに絞る．
