@@ -33,12 +33,12 @@ def errors(truth, estimate):
     return tilt, full
 
 
-def run(output, seeds):
+def run(output, seeds, seed_start=0):
     output.mkdir(parents=True, exist_ok=True)
     t = TIME[WINDOW:]
     masks = {"all": np.ones(len(t), dtype=bool),
              "pulse_or_spin": (t >= 4) & (t < 8), "recovery": t >= 8}
-    names = (*METHODS, "MEKF calibrated", "PLL (9-axis)")
+    names = (*METHODS, "MEKF calibrated", "MEKF gated", "PLL (9-axis)")
     rows = []
     for singular in (False, True):
         scenario = "singularity" if singular else "nominal"
@@ -48,7 +48,7 @@ def run(output, seeds):
                 mode = "weighted" if adaptive else "baseline"
                 samples = {}
                 fig, axes = plt.subplots(6, 1, figsize=(9, 10), sharex=True)
-                for seed in range(seeds):
+                for seed in range(seed_start, seed_start + seeds):
                     truth, gyro, mag, force, extra = simulate(
                         seed, singular=singular, return_quaternion=True)
                     reference = continuous(truth[WINDOW:])
@@ -59,7 +59,7 @@ def run(output, seeds):
                     if translation:
                         force = force + extra
                     weights = norm_weights(force)[0] if adaptive else np.ones(len(force))
-                    if seed == 0:
+                    if seed == seed_start:
                         for j in range(4):
                             axes[j].plot(t, reference[:, j], "k--", lw=1.5, label="Truth")
                     for name in names:
@@ -69,9 +69,11 @@ def run(output, seeds):
                         elif name in LIBRARY_METHODS:
                             q = replay_library(name, gyro, force, weights, **kwargs)
                         else:
-                            q = replay("MEKF" if name == "MEKF calibrated" else name,
+                            q = replay("MEKF" if name.startswith("MEKF") else name,
                                        gyro, force, weights,
-                                       calibrated=name == "MEKF calibrated", **kwargs)
+                                       calibrated=name in ("MEKF calibrated", "MEKF gated"),
+                                       gate_threshold=9.21034 if name == "MEKF gated" else None,
+                                       **kwargs)
                         q = continuous(q)
                         if q[0] @ reference[0] < 0:
                             q = -q
@@ -80,7 +82,7 @@ def run(output, seeds):
                         for key, mask in masks.items():
                             samples.setdefault((name, key), []).append(
                                 (np.mean(tilt[mask]**2), np.mean(full[mask]**2)))
-                        if seed == 0:
+                        if seed == seed_start:
                             for j in range(4):
                                 axes[j].plot(t, q[:, j], lw=1, label=name)
                             axes[4].plot(t, tilt, label=name)
@@ -110,7 +112,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--seeds", type=int, default=10)
+    parser.add_argument("--seed-start", type=int, default=0)
     args = parser.parse_args()
     if args.seeds < 1:
         parser.error("--seeds must be positive")
-    run(args.output, args.seeds)
+    run(args.output, args.seeds, args.seed_start)
