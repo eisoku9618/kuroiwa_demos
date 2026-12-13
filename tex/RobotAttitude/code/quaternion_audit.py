@@ -38,12 +38,11 @@ def run(output, seeds, seed_start=0):
     t = TIME[WINDOW:]
     masks = {"all": np.ones(len(t), dtype=bool),
              "pulse_or_spin": (t >= 4) & (t < 8), "recovery": t >= 8}
-    names = (*METHODS, "MEKF calibrated", "MEKF gated", "PLL (9-axis)")
+    names = (*METHODS, "MEKF calibrated", "MEKF gated", "MEKF soft", "PLL (9-axis)")
     rows = []
     for singular in (False, True):
         scenario = "singularity" if singular else "nominal"
-        for translation in (False, True):
-            condition = "translation" if translation else "rotation"
+        for condition in ("rotation", "translation", "residual10", "norm_preserving"):
             for adaptive in (False, True):
                 mode = "weighted" if adaptive else "baseline"
                 samples = {}
@@ -56,8 +55,21 @@ def run(output, seeds, seed_start=0):
                     if singular:
                         vertical = Rotation.from_quat(reference, scalar_first=True).inv().apply(UP)
                         assert np.allclose(abs(vertical[masks["pulse_or_spin"], 0]), 1, atol=1e-9)
-                    if translation:
+                    if condition == "translation":
                         force = force + extra
+                    elif condition == "residual10":
+                        # 90% compensated translation, not a full kinematic model.
+                        force = force + 0.1 * extra
+                    elif condition == "norm_preserving":
+                        # Apparent world vertical slowly tilts 5 degrees while
+                        # its magnitude remains one g before sensor noise.
+                        theta = np.deg2rad(5) * np.clip((TIME - 2) / 6, 0, 1)
+                        rotvec = np.zeros((len(TIME), 3))
+                        rotvec[:, 1] = theta
+                        apparent = Rotation.from_rotvec(rotvec).apply(
+                            np.tile(UP, (len(TIME), 1)))
+                        true_r = Rotation.from_quat(truth, scalar_first=True)
+                        force = force + true_r.inv().apply(apparent - UP)
                     weights = norm_weights(force)[0] if adaptive else np.ones(len(force))
                     if seed == seed_start:
                         for j in range(4):
@@ -71,8 +83,9 @@ def run(output, seeds, seed_start=0):
                         else:
                             q = replay("MEKF" if name.startswith("MEKF") else name,
                                        gyro, force, weights,
-                                       calibrated=name in ("MEKF calibrated", "MEKF gated"),
-                                       gate_threshold=9.21034 if name == "MEKF gated" else None,
+                                       calibrated=name in ("MEKF calibrated", "MEKF gated", "MEKF soft"),
+                                       gate_threshold=9.21034 if name in ("MEKF gated", "MEKF soft") else None,
+                                       soft_gate=name == "MEKF soft",
                                        **kwargs)
                         q = continuous(q)
                         if q[0] @ reference[0] < 0:
