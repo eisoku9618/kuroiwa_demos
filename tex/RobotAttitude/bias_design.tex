@@ -193,7 +193,7 @@ $H$ の左の1は姿勢を観測する，右の0はバイアスを直接観測�
 \end{equation}
 前章の $k=\sqrt{q_g/r}$ に，バイアスを推定するための項が加わった．ここから比例・積分フィードバックの構造を読み取れる．
 
-この二つのゲインで，観測残差がないときの同次誤差方程式は $\dot{\tilde x}=(A-KH)\tilde x$，すなわち
+この二つのゲインで，測定雑音とバイアス変動の雑音をゼロとしたときの同次誤差方程式は $\dot{\tilde x}=(A-KH)\tilde x$，すなわち
 \[
  A-KH=\begin{pmatrix}-k_P&-1\\k_I&0\end{pmatrix}
 \]
@@ -212,6 +212,31 @@ $H$ の左の1は姿勢を観測する，右の0はバイアスを直接観測�
  \dot{\hat\theta}=\omega_m-\hat b+k_P(y-\hat\theta),\qquad
  \dot{\hat b}=-k_I(y-\hat\theta).
 \]
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,blk/.style={draw,rounded corners,align=center,text width=2.15cm,minimum height=.85cm,fill=blue!5},ib/.style={blk,fill=orange!12},sum/.style={draw,circle,minimum size=.65cm,inner sep=0pt}]
+\node[blk,text width=1.65cm] (y) at (0,0) {観測角 $y$};
+\node[sum] (e) at (2.0,0) {$\sum$};
+\node[blk] (p) at (4.6,0) {比例補正\\$k_P\varepsilon$};
+\node[ib] (i) at (4.6,-1.85) {積分補正\\$k_I\int\varepsilon\,dt$};
+\node[sum] (s) at (7.6,0) {$+$};
+\node[blk] (g) at (7.6,1.65) {ジャイロ\\$\omega_m-\hat b(0)$};
+\node[blk,text width=1.8cm] (in) at (10.15,0) {積分\\$\int dt$};
+\draw[->] (y)--node[above,near end] {$+$}(e);
+\draw[->] (e)--node[above] {$\varepsilon$}(p);
+\draw[->] (p)--(s);
+\draw[->] (3.0,0)--(3.0,-1.85)--(i.west);
+\fill (3.0,0) circle (1.3pt);
+\draw[->] (i.east)--(7.6,-1.85)--(s.south);
+\draw[->] (g)--(s);
+\draw[->] (s)--(in);
+\draw[->] (in.east)--(12,0) node[right] {$\hat\theta$};
+\draw[->] (11.35,0)--(11.35,-3.0)--(2.0,-3.0)--node[left,near end] {$-$}(e.south);
+\fill (11.35,0) circle (1.3pt);
+\end{tikzpicture}
+\caption{一軸の定常カルマン・ビュシーフィルタのPIフィードバック実装．青の比例経路は角度残差を補正角速度に変換し，橙の積分経路はバイアス推定を通じて角速度を修正する．初期バイアスを引いた角速度に両経路を足して積分する．Mahonyの小角度モデルもこの構造になる．}
+\label{fig:scalar-pi-feedback}
+\end{figure}
+
 \textbf{これはMahonyのexplicit complementary filterを一軸・小角度で線形化したものと同じ推定式である．} ここでPIとは比例（Proportional）と積分（Integral）のフィードバックを意味し，MahonyのPIと別の意味ではない．
 実際，観測角と推定角の差を $\varepsilon=y-\hat\theta$ とし，同一の回転軸まわりにだけ姿勢が変わる場合を考える．観測鉛直 $m$ と推定姿勢から計算した予測鉛直 $h$ の外積 $m\times h$ の，鉛直に直交する傾斜回転軸方向の成分は $\sin\varepsilon$ になる（軸の符号は $\varepsilon$ と揃える）．従ってMahonyのexplicit PIの一軸式は
 \[
@@ -222,7 +247,7 @@ $H$ の左の1は姿勢を観測する，右の0はバイアスを直接観測�
 \[
  -\hat b(t)=-\hat b(0)+k_I\int_0^t\varepsilon(s)\,ds
 \]
-となるので，両者とも同じ角度残差を比例経路 $k_P\varepsilon$ と積分経路 $k_I\int\varepsilon\,dt$ に分け，ジャイロ角速度へ戻すPI構造を持つ．付録\ref{sec:observer-variants}節のMahonyのブロック線図は，残差を一軸の $\varepsilon$ に置き換えれば定常カルマン・ビュシーフィルタにも使える．
+となるので，両者とも同じ角度残差を比例経路 $k_P\varepsilon$ と積分経路 $k_I\int\varepsilon\,dt$ に分け，ジャイロ角速度へ戻すPI構造を持つ．図\ref{fig:scalar-pi-feedback}のPI構造は，付録\ref{sec:observer-variants}節のMahonyのブロック線図とも対応する．
 
 相違はゲインの決め方である．Mahonyでは $k_P,k_I$ を収束速度や安定性などから設計するのに対し，定常カルマン・ビュシーフィルタでは仮定した雑音強度からこれらを決める．定常Riccati方程式の解から
 \[
