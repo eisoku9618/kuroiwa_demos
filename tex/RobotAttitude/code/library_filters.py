@@ -11,8 +11,8 @@ from vqf import VQF
 LIBRARY_METHODS = ("Madgwick", "Fusion", "VQF")
 
 
-def replay_library(method, gyro, force, weights):
-    q = INITIAL.as_quat(scalar_first=True)
+def replay_library(method, gyro, force, weights, *, initial=INITIAL, return_quaternion=False):
+    q = initial.as_quat(scalar_first=True)
     bias = gyro[:WINDOW].mean(axis=0)
     if method == "Madgwick":
         estimator = Madgwick(frequency=1 / DT, gain=0.05)
@@ -39,7 +39,7 @@ def replay_library(method, gyro, force, weights):
         raise ValueError(method)
     estimates = []
     for k in range(WINDOW, len(gyro)):
-        estimates.append(Rotation.from_quat(q, scalar_first=True).inv().apply(UP))
+        estimates.append(q.copy() if return_quaternion else Rotation.from_quat(q, scalar_first=True).inv().apply(UP))
         omega = gyro[k] - bias
         acc = force[k]
         w = weights[k]
