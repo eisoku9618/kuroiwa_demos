@@ -35,6 +35,7 @@ Fusionは，初期化済みの姿勢から起動時のゲイン増幅を省き�
 各方式は同じ静止窓の平均から初期姿勢とジャイロバイアスを得る．MadgwickはAHRS 0.4.0の6軸実装で $\beta=0.05$，Fusionはv1.3.4でゲイン1，VQFはv2.1.2で加速度時定数0.5秒とした．FusionBiasとVQFの静止・運動バイアス更新は使わず，共通の初期バイアスを差し引いた．外部から与えた欠測区間中は重力補正を止める．全方式の入力と採点時刻は共通で，誤差は推定と真値の鉛直方向のなす角である．PIとMEKFは局所極を揃えたが，他の方式の補正帯域は一致させていない．
 P型は静止時に得たバイアスを保持する．PI型は比例ゲイン $k_P=2\,\mathrm{s}^{-1}$ と積分ゲイン $k_I=1\,\mathrm{s}^{-2}$ で重力方向とバイアスを修正する．ジャイロ白色雑音の強度を $q_g$，バイアス変動の強度を $q_b$，傾斜観測雑音の強度を $r$ とする．MEKFにはこのPIと小傾斜で同じ極をもつ連続雑音強度比 $q_g/r=2,\ q_b/r=1$ を与えた．観測の連続強度を $r=1$ とした設計単位で，一標本の方向分散は $r/\Delta t$ とする．初期共分散には一軸の定常解を三軸に複製した．これらは帯域を揃えるための設定であり，センサの実測分散ではない．P型は同じ比例ゲインの基準で，二次系の極まで一致するのはPIとMEKFの組である．
 \section{六方式の分類と更新則}
+\input{taxonomy.tex}
 同じ6軸入力を用いる姿勢推定器はいずれも絶対方位を決められない．原著でセンサや評価条件が異なるため，下表は設計の比較である．
 \begin{table}[H]\centering\small
 \begin{tabular}{p{.19\linewidth}p{.35\linewidth}p{.33\linewidth}}
@@ -130,4 +131,5 @@ $\dot R=R[\boldsymbol{\omega}]_\times$ を使って二階微分すると，接�
 足位置と胴体速度も制御に必要なら，固定接触点を状態に加え，エンコーダによる相対位置を観測する．離地時に古い拘束を外し，着地時には新しい接触点と相互共分散を初期化する．Bloeschらは脚運動学とIMUの整合性を，Hartleyらは接触援用不変EKFを二足ロボットでも評価した．姿勢単体モデルに運動学補償を加えるだけでは足位置や速度の事後分布は得られない．\href{https://www.roboticsproceedings.org/rss08/p03.html}{Bloesch et al. (2012), RSS}．\href{https://roboticsproceedings.org/rss14/p50.html}{Hartley et al. (2018), RSS}．
 
 \input{references.tex}
+\input{appendix.tex}
 \end{document}
