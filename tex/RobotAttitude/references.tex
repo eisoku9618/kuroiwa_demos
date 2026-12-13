@@ -1,0 +1,74 @@
+\section{参考文献}
+\hypertarget{ref-cf}{[1]} W. T. Higgins, Jr. (1975).
+\href{https://doi.org/10.1109/TAES.1975.308081}{A Comparison of Complementary and Kalman Filtering}.
+IEEE Transactions on Aerospace and Electronic Systems, AES-11(3), 321--325.
+
+\hypertarget{ref-mahony}{[2]} R. Mahony, T. Hamel and J.-M. Pflimlin (2008).
+\href{https://doi.org/10.1109/TAC.2008.923738}{Nonlinear Complementary Filters on the Special Orthogonal Group}.
+IEEE Transactions on Automatic Control, 53(5), 1203--1218.
+
+\hypertarget{ref-madgwick}{[3]} S. O. H. Madgwick, A. J. L. Harrison and R. Vaidyanathan (2011).
+\href{https://doi.org/10.1109/ICORR.2011.5975346}{Estimation of IMU and MARG orientation using a gradient descent algorithm}.
+IEEE International Conference on Rehabilitation Robotics.
+
+\hypertarget{ref-fusion}{[4]} x-io Technologies.
+\href{https://github.com/xioTechnologies/Fusion/tree/v1.3.4}{Fusion, v1.3.4}.
+公式実装と設定仕様．実験は同版のPythonバインディングを使用．
+
+\hypertarget{ref-vqf}{[5]} D. Laidig and T. Seel (2023).
+\href{https://doi.org/10.1016/j.inffus.2022.10.014}{VQF: Highly Accurate IMU Orientation Estimation with Bias Estimation and Magnetic Disturbance Rejection}.
+Information Fusion, 91, 187--204.
+\href{https://github.com/dlaidig/vqf/tree/v2.1.2}{公式実装 v2.1.2}．
+
+\hypertarget{ref-mekf}{[6]} F. L. Markley (2003).
+\href{https://ntrs.nasa.gov/citations/20040037784}{Multiplicative Versus Additive Filtering for Spacecraft Attitude Determination}.
+Journal of Guidance, Control, and Dynamics, 26(2), 311--317.
+
+\hypertarget{ref-sola}{[7]} J. Solà (2017).
+\href{https://arxiv.org/abs/1711.02508}{Quaternion kinematics for the error-state Kalman filter}.
+arXiv:1711.02508.
+
+\hypertarget{ref-kb}{[8]} R. E. Kalman and R. S. Bucy (1961).
+\href{https://doi.org/10.1115/1.3658902}{New Results in Linear Filtering and Prediction Theory}.
+Journal of Basic Engineering, 83(1), 95--108.
+
+\hypertarget{ref-spec}{[9]} E. Kuroiwa．\href{https://github.com/eisoku9618/kuroiwa_demos/blob/8f750a0274f40949f327615bcca34861e4e9f88a/tex/KalmanFilter/section/imu.tex}{姿勢推定のためのカルマンフィルタ，第4部「IMUの仕様からフィルタの設定へ」}．各機種の仕様書，引用時の動作モード，単位換算を収録．
+
+\hypertarget{ref-yamato}{[10]} 大和秀彰，古田貴之，富山健（2011）．
+\href{https://www.jstage.jst.go.jp/article/kikaic/77/776/77_776_1441/_article/-char/ja/}{外乱に対して頑強で大域的漸近安定なジャイロバイアス誤差の推定・除去による三次元姿勢推定}．日本機械学会論文集C編，77巻776号．
+
+\hypertarget{ref-valenti}{[11]} R. G. Valenti, I. Dryanovski and J. Xiao (2015).
+\href{https://doi.org/10.3390/s150819302}{Keeping a Good Attitude: A Quaternion-Based Orientation Filter for IMUs and MARGs}.
+Sensors, 15(8), 19302--19330. 第5.3節は加速度ノルムによる適応ゲイン，第5.4節は静止時のバイアス推定．
+
+
+\hypertarget{ref-caruso}{[12]} M. Caruso et al. (2021).
+\href{https://doi.org/10.3390/s21072543}{Analysis of the Accuracy of Ten Algorithms for Orientation Estimation Using Inertial and Magnetic Sensing under Optimal Conditions: One Size Does Not Fit All}. Sensors, 21, 2543.
+
+\hypertarget{ref-broad}{[13]} D. Laidig et al. (2021).
+\href{https://doi.org/10.3390/data6070072}{BROAD---A Benchmark for Robust Inertial Orientation Estimation}. Data, 6, 72.
+\href{https://github.com/dlaidig/broad}{公開データと評価コード}．
+
+\hypertarget{ref-ur5e}{[14]} (2025).
+\href{https://doi.org/10.3390/s25165161}{Time and Frequency Domain Analysis of IMU-Based Orientation Estimation Algorithms with Comparison to Robotic Arm Orientation as Reference}. Sensors, 25, 5161.
+
+\hypertarget{ref-odry}{[15]} A. Odry et al. (2018).
+\href{https://doi.org/10.1016/j.ymssp.2018.03.053}{Kalman filter for mobile-robot attitude estimation: Novel optimized and adaptive solutions}. Mechanical Systems and Signal Processing, 110, 569--589.
+
+\hypertarget{ref-lee}{[16]} J. K. Lee, E. J. Park and S. N. Robinovitch (2012).
+\href{https://doi.org/10.1109/TIM.2012.2187245}{Estimation of Attitude and External Acceleration Using Inertial Sensor Measurement During Various Dynamic Conditions}. IEEE Transactions on Instrumentation and Measurement, 61, 2262--2273.
+
+\hypertarget{ref-constrained}{[17]} J. K. Lee and M. J. Choi (2019).
+\href{https://doi.org/10.3390/s19040768}{Robust Inertial Measurement Unit-Based Attitude Determination Kalman Filter for Kinematically Constrained Links}. Sensors, 19, 768.
+
+\hypertarget{ref-hartley}{[18]} R. Hartley et al. (2020).
+\href{https://doi.org/10.1177/0278364919894385}{Contact-aided invariant extended Kalman filtering for robot state estimation}. International Journal of Robotics Research, 39, 402--430.
+
+
+\hypertarget{ref-ros-cf}{[19]} ROS Index.
+\href{https://index.ros.org/p/imu_complementary_filter/}{imu\_complementary\_filter}.
+Valentiらの相補フィルタのROS実装．
+
+\hypertarget{ref-allgeuer}{[20]} P. Allgeuer and S. Behnke (2014).
+\href{https://arxiv.org/abs/1809.10669}{Robust Sensor Fusion for Robot Attitude Estimation}.
+IEEE-RAS International Conference on Humanoid Robots, 218--224.

@@ -1,0 +1,483 @@
+\section{補正の速さは選ぶのか，雑音から決まるのか}
+\label{sec:gain-equivalence}
+IMUを用いた姿勢角推定アルゴリズムには，相補フィルタ（Complementary Filter）とカルマンフィルタ（Kalman Filter）が代表的な手法として知られている．どちらもジャイロで速い姿勢変化を捉え，加速度計から得られる傾斜観測を使ってジャイロ積分のずれを補正する．まず，最も単純な一軸の傾斜推定を例に，両者の違いを考えよう．
+
+相補フィルタでは，ジャイロ積分角と加速度から求めた傾斜角を，それぞれハイパスとローパスに通して足す．二つのフィルタの伝達関数の和は1である．どの周波数からどちらのセンサを主に使うかを時定数 $\tau$ で設定する（周波数設計）．一方，カルマンフィルタでは，ジャイロによる姿勢の予測と加速度からの観測を比較し，その不確かさに応じたカルマンゲインで予測を修正する．推定誤差の分散が最小になるようにゲインを決める（最小分散設計）．
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,blk/.style={draw,rounded corners,align=center,fill=blue!5,text width=2.25cm,minimum height=.85cm},covar/.style={blk,fill=orange!12},add/.style={draw,circle,inner sep=0pt,minimum size=.56cm}]
+\node[font=\small\bfseries] at (2.8,.8) {相補フィルタ（周波数設計）};
+\node[font=\small\bfseries] at (9.9,.8) {カルマンフィルタ（最小分散設計）};
+\draw[gray!45] (6.25,.45)--(6.25,-6.4);
+\node[blk] (cg) at (1.35,-.2) {ジャイロ\\角速度};
+\node[blk] (ca) at (4.25,-.2) {加速度計\\傾斜角 $y$};
+\node[blk] (ci) at (1.35,-1.65) {角速度の積分\\$\Theta_g$};
+\node[blk] (ch) at (1.35,-3.2) {ハイパス\\$s/(s+k)$};
+\node[blk] (cl) at (4.25,-3.2) {ローパス\\$k/(s+k)$};
+\node[add] (cs) at (2.8,-4.55) {$+$};
+\node[blk] (co) at (2.8,-5.8) {推定角 $\hat\theta$};
+\draw[->] (cg)--(ci);\draw[->] (ci)--(ch);\draw[->] (ca)--(cl);
+\draw[->] (ch.south)--(1.35,-4.55)--(cs.west);
+\draw[->] (cl.south)--(4.25,-4.55)--(cs.east);
+\draw[->] (cs)--(co);
+\node[blk] (kg) at (8,-.2) {ジャイロ\\角速度};
+\node[blk] (ka) at (11.35,-.2) {加速度計\\傾斜角 $y$};
+\node[blk] (kp) at (8,-1.65) {姿勢の予測\\$\hat\theta^-$};
+\node[covar] (kc) at (8,-3.2) {前回の分散・雑音\\からゲイン $K_d$};
+\node[blk] (kr) at (11.35,-1.65) {観測残差\\$y-\hat\theta^-$};
+\node[blk] (ku) at (11.35,-3.2) {角度の補正\\$K_d(y-\hat\theta^-)$};
+\node[add] (ks) at (9.65,-4.55) {$+$};
+\node[blk] (ko) at (9.65,-5.8) {推定角 $\hat\theta^+$};
+\draw[->] (kg)--(kp);\draw[->] (ka)--(kr);\draw[->] (kp)--(kr);
+\draw[->] (kr)--(ku);\draw[->] (kc)--(ku);
+\draw[->] (kp.west)--(6.55,-1.65)--(6.55,-4.55)--(ks.west);
+\draw[->] (ku.south)--(11.35,-4.55)--(ks.east);
+\draw[->] (ks)--(ko);
+\draw[->,dashed] (ko.east)--(12.85,-5.8)--(12.85,-1.05)--(8,-1.05)--(kp.north);
+
+\end{tikzpicture}
+\caption{相補フィルタとカルマンフィルタの処理の比較（一軸の説明用）．左：周波数領域で表した相補フィルタ．右：離散カルマンフィルタの予測・更新．橙色の箱は前回の共分散と雑音分散から予測分散・ゲインを計算する処理を表す（姿勢の予測値そのものから分散を計算するわけではない）．更新後の共分散も次の周期へ伝播する（図では省略）．}
+\label{fig:cf-kf-intro}
+\end{figure}
+
+同じIMUでも，一次相補フィルタには「傾きの食い違いを何秒で戻したいか」と時定数 $\tau$ を入力できる．カルマンフィルタには角速度と傾斜観測の雑音を入力する．なぜ後者には時定数を別に指定する欄がないのだろうか．実は，一軸・既知バイアスの連続時間定常状態では，どちらも同じ形の推定器になる．相補フィルタの周波数設計では二つのセンサの役割を切り替える帯域を選べる．カルマンフィルタの最小分散設計では，その中から仮定した雑音に対して平均二乗誤差が最小になる帯域が選ばれる\hyperlink{ref-cf}{[1]}．以下ではその関係を順に導く．本稿で最も明らかにしたいのは，周波数設計・角速度へのフィードバック・分散最小化の三つがどう対応し，どの条件で差が生まれるかである．これらは排他的な三方式ではなく，設計原理と実装構造の異なる見方である．三次元の主比較は四元数の一次相補（P型），MahonyのPI型，MEKFに絞る．実用上の追加機能や派生方式は付録\ref{sec:extended-bench}節にまとめる．
+
+\subsection{第一の発見：姿勢のずれを角速度にフィードバックできる}
+\label{sec:rate-feedback}
+真の傾きの変化をジャイロで測り，既知のバイアスを引いた角速度を $u_g$［rad/s］とする．加速度で測った傾斜を $y$［rad］，推定角を $\hat\theta$［rad］と書く．ここで発想を変える．加速度計で得た角度とジャイロ積分角を別々にフィルタへ通す代わりに，現在の食い違い $y-\hat\theta$ に $k$［1/s］を掛けて，角度の誤差を補正角速度［rad/s］へ変換する．\textbf{姿勢の誤差を角速度にフィードバックし，補正済み角速度を積分するだけで姿勢推定器を作れる．} これはロボットの角度P制御と似た構造だが，実機の角速度を操作するのではなく，推定器内部の角速度だけを修正するオブザーバである．
+\begin{equation}\label{eq:robot-p}
+ \dot{\hat\theta}=u_g+k(y-\hat\theta),\qquad k=1/\tau .
+\end{equation}
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,blk/.style={draw,rounded corners,align=center,fill=blue!5,text width=2.1cm,minimum height=.85cm},add/.style={draw,circle,inner sep=0pt,minimum size=.68cm}]
+\node[blk] (y) at (1,0) {加速度計からの\\傾斜角 $y$};
+\node[add] (diff) at (3.1,0) {$\sum$};
+\node[blk,text width=1.55cm] (gain) at (5.35,0) {比例ゲイン\\$k=1/\tau$};
+\node[add] (sum) at (7.65,0) {$+$};
+\node[blk,text width=1.6cm] (int) at (10,0) {積分\\$\int dt$};
+\node[blk,text width=1.8cm] (g) at (7.65,1.6) {バイアス除去後\\の角速度 $u_g$};
+\draw[->] (y)--node[above,near end] {$+$}(diff);
+\draw[->] (diff)--node[above] {$y-\hat\theta$}(gain);
+\draw[->] (gain)--node[above] {$k(y-\hat\theta)$}(sum);
+\draw[->] (g)--(sum);
+\draw[->] (sum)--node[above] {$\dot{\hat\theta}$}(int);
+\draw[->] (int.east)--(12,0) node[right] {$\hat\theta$};
+\draw[->] (11.35,0)--(11.35,-1.2)--(3.1,-1.2)--node[left,near end] {$-$}(diff.south);
+\fill (11.35,0) circle (1.4pt);
+\end{tikzpicture}
+\caption{式\eqref{eq:robot-p}のブロック線図．現在の推定角を観測角から引き，その角度差に $k$ を掛けて補正角速度を作る．ジャイロ角速度に足して積分し，更新された推定角をフィードバックする．}
+\label{fig:robot-p-loop}
+\end{figure}
+たとえば真の機体は静止しており，加速度計は0度，推定は10度，$k=2\,\mathrm{s}^{-1}$ なら，ジャイロが0度毎秒でも推定器内部には $-20$ 度毎秒の補正角速度が生まれる．積分が進むと誤差が小さくなり，補正角速度も自然に小さくなる．実機は動いていないが，推定姿勢だけが戻っていく．
+\textbf{さらに実は，この単純なフィードバック回路が冒頭のハイパス・ローパスを足す相補フィルタと数学的に同じである．} 別のフィルタを発明したのではない．同じ推定器を周波数領域と時間領域で見ている．その対応を次の計算で確かめる．
+\begin{enumerate}
+\item 初期姿勢からの変化量を扱い，初期値をゼロとする．ラプラス変換では微分が $s$ 倍になるので，式\eqref{eq:robot-p}は $s\hat\Theta=U_g+k(Y-\hat\Theta)$ になる．大文字は対応する信号の変換を表す．
+\item 括弧を開くと $s\hat\Theta=U_g+kY-k\hat\Theta$．右端の項を左に移すと $(s+k)\hat\Theta=U_g+kY$．
+\item 両辺を $s+k$ で割ると $\hat\Theta=U_g/(s+k)+kY/(s+k)$．第一項の入力だけがまだ角速度である．
+\item ジャイロだけで積分した角度を $\Theta_g=U_g/s$ と置く．したがって $U_g=s\Theta_g$．これを第一項へ代入すると，二つの角度の重みが見える．
+\end{enumerate}
+\begin{equation}\label{eq:robot-transfer}
+ \hat\Theta=\frac{s}{s+k}\Theta_g+\frac{k}{s+k}Y .
+\end{equation}
+ゆっくりした変化（$s=j\omega$ で $\omega\ll k$）は加速度側が通す．速い変化はジャイロ積分側が通す．二つの重みを足すと $(s+k)/(s+k)=1$ である．すなわち，角速度に誤差を戻す一つの閉ループ回路が，二つの相補的な周波数応答を同時に実現する．この関係は後の四元数P型とMahony，さらにカルマンフィルタとの比較の出発点である．
+
+\paragraph{「1秒」と聞いたとき，何が1秒か}
+初期姿勢が正しく，センサが理想的で同期していれば $\Theta_g=Y=\Theta$ である．式\eqref{eq:robot-transfer}に代入すると出力は $\Theta$．例えば機体が0.1秒で10度回転すると，$\tau=1$ 秒でもその0.1秒で10度を追う．実機のセンサ内部の平滑化や時刻ずれは別途遅延を生む．
+
+次に機体を静止させ，初期推定だけが10度ずれている場合を考える．$e=\hat\theta-\theta$ とすると $u_g=\dot\theta,\ y=\theta$ なので式\eqref{eq:robot-p}から $\dot e=-e/\tau$，したがって $e(t)=e(0)\exp(-t/\tau)$．1秒後の誤差は3.68度，3秒後は0.50度である．反対に，推定は正しく加速度観測だけが持続的に10度傾くと，1秒後には偽の傾きが6.32度入る．同じ時定数が，初期誤差を消す速さと，外乱を取り込む速さを決める．
+
+
+\subsection{時定数は何をゼロにする速さか}
+\label{sec:time-constant-target}
+\textbf{一次相補の時定数 $\tau$ は，観測した傾斜との食い違いを戻すフィードバックの速さを決める．真の姿勢との誤差が必ずゼロになる時間ではない．}
+この二つを区別するため，真の傾斜を $\theta$，残留ジャイロバイアスを $\delta b=b-\hat b$，加速度補償後も残る見かけの傾斜誤差を $d_a$ と定める．雑音を省いた一軸モデルでは $y=\theta+d_a$，$u_g=\dot\theta+\delta b$ である．
+\[
+ e_{\rm true}=\hat\theta-\theta,\qquad
+ e_{\rm obs}=\hat\theta-y=e_{\rm true}-d_a .
+\]
+信頼度 $w$ を用いる比例フィードバックは次式を与える．
+\begin{align*}
+ \dot{\hat\theta}&=\dot\theta+\delta b-\frac{w}{\tau}e_{\rm obs},\\
+ \dot e_{\rm true}&=-\frac{w}{\tau}e_{\rm true}+\delta b+\frac{w}{\tau}d_a,\\
+ \dot e_{\rm obs}&=-\frac{w}{\tau}e_{\rm obs}+\delta b-\dot d_a .
+\end{align*}
+従って $w>0$ が一定なら，両誤差の同次方程式の時定数は $\tau_{\rm eff}=\tau/w$ である．一定の $\delta b,d_a$ に対する真の誤差は
+\[
+ e_{\rm true}(t)=e_\infty+(e_{\rm true}(0)-e_\infty)e^{-t/\tau_{\rm eff}},
+ \qquad e_\infty=\tau_{\rm eff}\delta b+d_a .
+\]
+\begin{itemize}
+\item 正しい重力観測 ($d_a=0$)，残留バイアスなし，$w=1$ なら観測誤差と真の傾斜誤差は一致し，$\tau$ 秒で初期値の $1/e\simeq37\%$ になる．
+\item 観測が誤っていれば，観測残差がゼロになっても真の姿勢は正しいとは限らない．例えば $d_a=10$ 度，$\delta b=0$ なら，観測誤差はゼロへ，真の誤差は10度へ近づく．
+\item 残留バイアスがあれば，真の誤差も観測誤差も一般にゼロではなく，定常偏差に収束する．$w=0$ の間は観測による収束がなく，ジャイロの残留バイアスで誤差が増え得る．
+\end{itemize}
+したがって $\tau$ は初期誤差を厳密にゼロにする有限時間ではなく，同次応答（または定常値との差）の減衰尺度である．加速度観測の信頼度が時間変動する場合，同次誤差の残留率は $\exp(-\int_0^t w(s)\,ds/\tau)$ であり，固定の実効時定数を仮定できない．
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=1.65cm,y=.36cm,font=\small]
+\draw[->] (0,0)--(5.55,0) node[right] {$t/\tau$};
+\draw[->] (0,0)--(0,11.5) node[above]{真の傾斜誤差 [度]};
+\foreach \t in {1,2,3,4,5}{\draw (\t,0)--(\t,-.18) node[below]{\t};}
+\foreach \v in {2,4,6,8,10}{\draw[gray!30] (0,\v)--(5,\v);\node[left] at (0,\v){\v};}
+\draw[thick,blue,domain=0:5,samples=81] plot (\x,{10*exp(-\x)});
+\draw[thick,orange!85!black,domain=0:5,samples=81] plot (\x,{10*(1-exp(-\x))});
+\draw[dashed] (1,0)--(1,10);
+\fill[blue] (1,3.6788) circle (1.6pt);
+\fill[orange!85!black] (1,6.3212) circle (1.6pt);
+\node[anchor=west,blue] at (1.15,3.2){3.68度};
+\node[anchor=west,orange!85!black] at (1.15,6.0){6.32度};
+\node[anchor=west,orange!85!black] at (2.05,8.0){誤った観測へ引かれる};
+\node[anchor=west,blue] at (2.05,1.9){正しい観測で誤差を戻す};
+\end{tikzpicture}
+\caption{同じ時定数でも真の姿勢への応答は逆になる．青：初期真値誤差10度，正しい観測．橙：初期真値誤差ゼロ，観測だけ10度ずれる．両方とも残留バイアスなし，$w=1$ の一軸小角度モデル．}
+\end{figure}
+
+三次元の比例型では，静止・正しい観測・残留バイアスなしなら，予測鉛直と観測鉛直のなす角 $\varphi$ は $\dot\varphi=-k_P w\sin\varphi$ に従う（$0<\varphi<\pi$）．小角度でのみ $\dot\varphi\simeq-\varphi/\tau_{\rm eff}$ となる．重力軸まわりの絶対方位はこのフィードバックで観測できないので，姿勢全体の三自由度をゼロへ収束させる時定数ではない．また，真の回転に対するジャイロの追従時間や，ジャイロバイアスそのものの推定時定数でもない．
+バイアスも含めた真の誤差の極配置は\ref{sec:true-error-modes}節，MEKFの誤差状態の収束尺度は\ref{sec:mekf-modes}節で扱う．
+
+\subsection{最小分散という条件を足すと，時定数が一つに決まる}
+ここまでは相補フィルタのゲイン $k=1/\tau$ を自由に選んでいた．では，真の姿勢角に対する平均二乗誤差が最も小さくなる $k$ を選ぶとどうなるだろうか．この問いを解くことで，カルマンフィルタとの関係が見えてくる．議論を簡単にするため，この節ではジャイロバイアスは既知で除去済みとし，並進加速度などの持続外乱はなく，ジャイロと加速度計の測定雑音だけを考える．
+
+\subsubsection{雑音強度とは何か：標本の分散との違い}
+ジャイロの読みを $u_g=\dot\theta+n_g$，加速度計から求めた傾斜角を $y=\theta+n_a$ とする．$n_g,n_a$ はそれぞれ角速度の雑音と傾斜角の雑音であり，平均ゼロで互いに独立とする．たとえば静止したセンサから100 Hzで読みを取得し，標本ごとのばらつきを計算すれば，その動作条件での標本分散が得られる．しかし，100 Hzで測った標本分散を連続時間の式にそのまま入れることはできない．測定する時間幅と雑音の帯域が変わると，標本の分散も変わり得るためである．
+
+ここでは連続時間の理想白色雑音を仮定する．白色雑音の瞬時値には有限の分散を定義できないので，時間区間にわたって積分した雑音の分散を用いて強度を定める．長さ $d$ 秒の区間に対して，
+\[
+ \Delta W_g=\int_t^{t+d}n_g(s)\,ds,\qquad
+ \Delta W_a=\int_t^{t+d}n_a(s)\,ds
+\]
+とする．独立な白色雑音ならば，異なる区間の積分雑音は独立で，同じ長さの区間には同じ分散がある．連続時間雑音強度 $q_g,r$ は
+\[
+ \operatorname{Var}(\Delta W_g)=q_g d,\qquad
+ \operatorname{Var}(\Delta W_a)=r d
+\]
+を満たす比例定数として定義する．ジャイロの積分雑音の単位は rad，傾斜角雑音の積分の単位は rad\,s だから，$q_g$ の単位は $\mathrm{rad}^2/\mathrm{s}$，$r$ の単位は $\mathrm{rad}^2\,\mathrm{s}$ である．両者は同じ単位ではない．
+
+区間積分を $d$ で割れば，区間平均した一標本の測定雑音になる．したがって重ならない理想的な区間平均を仮定すると，
+\[
+ \bar n_g=\frac{\Delta W_g}{d},\qquad
+ \bar n_a=\frac{\Delta W_a}{d},\qquad
+ \sigma_g^2=\frac{q_g}{d},\qquad
+ \sigma_a^2=\frac{r}{d}.
+\]
+逆に標本分散から強度へ換算するなら $q_g=d\sigma_g^2,\ r=d\sigma_a^2$ である．たとえば同じ強度の白色雑音を100 Hz（平均幅0.01秒）から200 Hz（0.005秒）に変えると，この理想モデルでは一標本の平均値の分散は2倍になる．ところが同じ1秒間の積分雑音の分散は変わらない．ここで強度を定義する意味は，刻み幅に依存しない連続時間の雑音モデルを得ることにある．実機のセンサ内部フィルタや帯域を固定したまま出力周期だけを変えると，この換算が成り立つとは限らない．その場合はデータシートの雑音密度・等価帯域や標本間の相関も考慮する．
+
+\subsubsection{推定誤差を一周期進めてから，その二乗の平均を計算する}
+真の姿勢角と推定値との差を $e=\hat\theta-\theta$ とする．式\eqref{eq:robot-p}に上の測定モデルを代入する．
+\begin{align*}
+ \dot{\hat\theta}&=\dot\theta+n_g+k(\theta+n_a-\hat\theta),\\
+ \dot e&=-ke+n_g+kn_a .
+\end{align*}
+右辺の第一項は推定誤差をゼロへ戻す働き，第二項はジャイロから入る雑音，第三項は傾斜観測から入る雑音である．雑音がなくても誤差が残っていれば第一項で減り，誤差がゼロでも雑音があれば再び誤差が生じる．白色雑音を通常の微分可能な信号として扱わず，短い区間 $d$ で積分することで計算する．
+\[
+ e(t+d)\simeq (1-kd)e(t)+\Delta W_g+k\Delta W_a .
+\]
+これは誤差を $(1-kd)$ 倍に減らした後に，その周期に入った二つの雑音を足すという式である．初期誤差の平均をゼロとすれば，以後も平均ゼロなので $P(t)=\mathbb E[e(t)^2]$ は誤差分散である．初期平均がゼロでない場合には，この式を平均二乗誤差として扱うか，平均からの偏差で分散を計算しても同じ形の分散方程式が得られる．
+
+次に上の式を二乗する．三つの項の二乗と三つの交差項をすべて書くと，
+\begin{align*}
+ e(t+d)^2\simeq{}&(1-kd)^2e(t)^2+(\Delta W_g)^2
+ +k^2(\Delta W_a)^2\\
+ &+2(1-kd)e(t)\Delta W_g\\
+ &+2k(1-kd)e(t)\Delta W_a+2k\Delta W_g\Delta W_a .
+\end{align*}
+現在の誤差 $e(t)$ は過去の雑音で生じた値であり，これから入る白色雑音は平均ゼロでそれと独立である．ジャイロ雑音と加速度計雑音も互いに独立なので，期待値を取ると三つの交差項はゼロになる．例えば $\mathbb E[e(t)\Delta W_g]=\mathbb E[e(t)]\,\mathbb E[\Delta W_g]=0$ である．残るのは三つの二乗項だけである．
+\begin{align*}
+ P(t+d)&\simeq (1-kd)^2P(t)+q_g d+k^2 r d\\
+ &=P(t)-2kdP(t)+k^2d^2P(t)+q_g d+k^2 r d .
+\end{align*}
+第一項の減少分は $-2kdP$，新たに増える分散は $q_g d+k^2rd$ である（$d^2$ の項は短い区間では高次の項）．$P(t)$ を引いて $d$ で割り，$d$ をゼロに近づけると，
+\[
+ \boxed{\dot P=-2kP+q_g+k^2r}.
+\]
+これが連続時間の誤差分散の方程式である．上の短区間近似を極限に取ることで得られ，単に $\dot e$ を二乗した式ではない．
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,blk/.style={draw,rounded corners,align=center,text width=3.3cm,minimum height=1.05cm}]
+\node[blk,fill=blue!5] (old) at (0,0) {既存の誤差分散\\$P$};
+\node[blk,fill=blue!5] (dec) at (0,-1.65) {フィードバックで減少\\$-2kP\,d$};
+\node[blk,fill=orange!10] (g) at (4.05,0) {ジャイロから増加\\$q_g d$};
+\node[blk,fill=orange!10] (a) at (8.1,0) {傾斜観測から増加\\$k^2r d$};
+\node[blk,fill=black!4,text width=8.5cm] (net) at (4.05,-3.1) {次の分散と現在の分散との差\\$P(t+d)-P(t)\simeq(-2kP+q_g+k^2r)d$};
+\draw[->] (old)--(dec);\draw[->] (dec)--(net.north west);\draw[->] (g)--(net.north);\draw[->] (a)--(net.north east);
+\end{tikzpicture}
+\caption{分散が減る経路と増える経路．独立な雑音を仮定するため，雑音の分散は足し算できる．$k$ を大きくすると誤差を戻す効果と観測雑音を取り込む効果が同時に増える．}
+\end{figure}
+
+\subsubsection{相補フィルタの固定ゲインを最小分散で決める}
+$k>0$ を固定し，十分時間が経過した定常状態を考える．このとき誤差分散はそれ以上増減しない（$\dot P=0$）．したがって
+\[
+ 2kP=q_g+k^2r,\qquad P(k)=\frac{q_g}{2k}+\frac{kr}{2}.
+\]
+右辺の第一項はジャイロ雑音から生じる分散で，$k$ を大きくすると減る．第二項は加速度計の雑音から生じる分散で，$k$ を大きくすると増える．従って両者を同時にゼロにはできない．最小になる点では $P(k)$ の $k$ による微分がゼロになる．
+\[
+ \frac{dP}{dk}=-\frac{q_g}{2k^2}+\frac r2=0
+ \quad\Longrightarrow\quad k^2=\frac{q_g}{r}.
+\]
+二階微分は $q_g/k^3>0$ なので，正の根 $k_{\rm opt}=\sqrt{q_g/r}$ が最小分散となる固定ゲインである．
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=1.9cm,y=2cm,font=\small]
+\draw[->] (0,0)--(4.5,0) node[right] {$k/k_{\rm opt}$};
+\draw[->] (0,0)--(0,2.85) node[above] {$P/\sqrt{q_gr}$};
+\foreach \t in {1,2,3,4}{\draw (\t,0)--(\t,-.045) node[below]{\t};}
+\foreach \v in {1,2}{\draw[gray!30] (0,\v)--(4,\v);\node[left] at (0,\v){\v};}
+\draw[blue,thick,domain=.2:4,samples=90] plot (\x,{.5/\x});
+\draw[orange!85!black,thick,domain=0:4] plot (\x,{.5*\x});
+\draw[black,thick,domain=.2:4,samples=90] plot (\x,{.5/\x+.5*\x});
+\fill (1,1) circle (2pt);
+\draw[dashed] (1,0)--(1,1);
+\node[anchor=west] at (1.1,1.05){最小};
+\node[blue,anchor=west] at (1.7,.32){ジャイロ雑音};
+\node[orange!85!black,anchor=west] at (2.5,1.15){観測雑音};
+\node[anchor=west] at (2.5,2.25){合計};
+\end{tikzpicture}
+\caption{固定ゲインと定常誤差分散の関係．軸を最適ゲインと最小分散で規格化した解析例．}
+\end{figure}
+
+\subsubsection{カルマン・ビュシーフィルタとは何か}
+冒頭の図\ref{fig:cf-kf-intro}の右側では，標本が届くたびにジャイロで予測し，観測残差にカルマンゲインを掛けて角度を修正した．通常の離散カルマンフィルタの処理である．これを連続時間のモデルに拡張したものがカルマン・ビュシーフィルタ（Kalman--Bucy filter）\hyperlink{ref-kb}{[8]}である．本節では相補フィルタを微分方程式で表したため，同じ連続時間の土俵で比較する目的で導入する．実際のIMU処理は離散時間であり，以下の連続ゲインを一標本の離散ゲインと混同してはならない．
+
+先に得た $k_{\rm opt}=\sqrt{q_g/r}$ と，これから求めるカルマンゲインの関係を明らかにするため，まず二種類のゲインを区別しよう．前者の $k$ は角度誤差に掛けて補正\textbf{角速度}を作るゲイン（単位 $\mathrm{s}^{-1}$）である．一方，離散カルマンフィルタの $K_d$ は角度誤差に掛けて一標本の補正\textbf{角度}を作る無次元の係数である．したがって $k$ と $K_d$ をそのまま比較することはできない．周期 $d$ が短いとき，$K_d/d$ が連続時間の補正ゲインに対応する．
+
+\paragraph{ステップ1：一周期の予測と観測の分散を決める}
+一周期前の観測更新後の推定角を $\hat\theta$，その真値誤差の分散を $P$ とする．周期 $d$ の間，ジャイロで姿勢を進める．この区間で新しく加わる角度誤差はジャイロ雑音の積分であり，先に定義した雑音強度からその分散は $q_gd$ となる．従って予測角と予測分散は
+\[
+ \hat\theta^-=\hat\theta+\bar u_g d,\qquad
+ P^-=P+\underbrace{q_gd}_{Q_d}.
+\]
+ここで $\bar u_g$ は区間平均の角速度である．角速度の標本分散が $q_g/d$ なら，それに $d^2$ を掛けて角度の分散に変換しても $(q_g/d)d^2=q_gd$ になる．一方，加速度計から得た傾斜角の雑音を区間平均すると，
+\[
+ \bar n_a=\frac{1}{d}\int_t^{t+d}n_a(s)\,ds,\qquad
+ \operatorname{Var}(\bar n_a)=\frac{1}{d^2}\,rd
+ =\underbrace{\frac{r}{d}}_{R_d}.
+\]
+これは雑音強度の節で導いた換算である．二つとも角度の分散（$\mathrm{rad}^2$）だが，ジャイロは積分して予測角を作るため $Q_d=q_gd$，加速度側は平均した角度を使うため $R_d=r/d$ となる．以降では観測角 $y_d$ を予測と同じ時刻の真の角度に独立な雑音 $\bar n_a$ が加わった値とみなす離散モデルを扱う．実際に運動中の真の角度まで区間平均する場合は観測時刻や雑音の相関もモデル化する必要がある．ここでは短周期での近似として用い，連続時間極限との関係を導く．
+
+\paragraph{ステップ2：一標本の補正率を最小分散で求める}
+まだゲインを決めず，予測角を観測角へ $K_d$ の割合だけ近づけるとする．
+\[
+ \hat\theta^+=\hat\theta^-+K_d(y_d-\hat\theta^-)
+ =(1-K_d)\hat\theta^-+K_d y_d .
+\]
+真の姿勢角を $\theta$ とし，予測誤差を $e^-=\hat\theta^--\theta$ とすれば，更新後の誤差は
+\[
+ e^+=\hat\theta^+-\theta=(1-K_d)e^-+K_d\bar n_a .
+\]
+予測誤差と観測雑音が独立で平均ゼロなら，二乗の期待値を取ったときの交差項は消える．更新後の分散を $P^+$ と書くと，
+\[
+ P^+(K_d)=(1-K_d)^2P^-+K_d^2R_d.
+\]
+第1項は予測誤差のうち残る分，第2項は観測から新しく取り込む誤差である．これは先の固定ゲイン相補フィルタと同じ最小分散の考え方である．今回は一標本の更新後の分散を最小にするので，$P^-$ と $R_d$ を固定して $K_d$ で微分する．
+\begin{align*}
+ \frac{\partial P^+}{\partial K_d}
+ &=-2(1-K_d)P^-+2K_dR_d=0,\\
+ P^-&=K_d(P^-+R_d),\\
+ \boxed{K_d}&=\boxed{\frac{P^-}{P^-+R_d}} .
+\end{align*}
+二階微分は $2(P^-+R_d)>0$ なので，これが最小値を与える．予測分散が大きいほど観測を強く使い，観測分散が大きいほど予測を信頼する．これが離散カルマンゲインの意味である．最適ゲインの式から $(1-K_d)P^-=K_dR_d$ なので，更新後の分散は
+\[
+ P^+=(1-K_d)P^-=K_dR_d.
+\]
+ここではまだ定常状態を仮定していない．初期姿勢が不確かなら $P^-$ が大きく，ゲインも大きくなる．観測を重ねると分散とゲインが変わっていく．
+
+\paragraph{ステップ3：角度の補正率を，補正角速度のゲインへ変換する}
+先の $P^-=P+q_gd$，$R_d=r/d$ を代入して，分母と分子に $d$ を掛ける．
+\[
+ K_d=\frac{P+q_gd}{P+q_gd+r/d}
+     =\frac{d(P+q_gd)}{r+d(P+q_gd)} .
+\]
+この式が直接 $\sqrt{q_g/r}$ にならないのは，第一に $K_d$ が一周期の補正率だから，第二に $P$ がまだ時間変化するからである．まず一周期の補正角度 $K_d(y_d-\hat\theta^-)$ を周期 $d$ で割って補正角速度に換算する．
+\[
+ \frac{K_d}{d}=\frac{P+q_gd}{r+d(P+q_gd)}
+ \xrightarrow[d\to0]{}\frac{P}{r}.
+\]
+これを連続時間のカルマンゲイン $K(t)=P(t)/r$ と呼ぶ．実際，
+\[
+ \frac{\hat\theta^+-\hat\theta}{d}
+ =\bar u_g+\frac{K_d}{d}(y_d-\hat\theta^-)
+\]
+だから，周期をゼロに近づけた推定器は
+\[
+ \dot{\hat\theta}=u_g+K(t)(y-\hat\theta).
+\]
+白色雑音を含むこの式は短区間の積分という意味で読む．これは式\eqref{eq:robot-p}の相補フィルタと同じ角速度フィードバック構造である．固定ゲイン $k$ が，分散に応じて変化する $K(t)$ に置き換わっただけである．
+
+\paragraph{ステップ4：定常状態では，なぜ平方根になるのか}
+残る問題は $P(t)$ がどの値に落ち着くかである．前節で導出した誤差分散の式に，時刻ごとの最適ゲインを使う．
+\[
+ \dot P=-2KP+q_g+K^2r .
+\]
+同じ式を $P$ を固定して $K$ について最小化しても，
+\[
+ \frac{\partial\dot P}{\partial K}=-2P+2Kr=0
+ \quad\Longrightarrow\quad K=P/r
+\]
+となる（2階微分は $2r>0$）．つまり離散カルマンゲインから極限を取る方法と，連続時間の分散増加率を最小化する方法の結果は一致する．これを代入すると，
+\[
+ \dot P=-2\frac{P^2}{r}+q_g+\frac{P^2}{r}
+ =q_g-\frac{P^2}{r}.
+\]
+これが本節の一軸カルマン・ビュシーフィルタのRiccati方程式である．初期分散 $P(0)$ からこの式で分散を伝播し，各時刻で $K=P/r$ を計算する．ジャイロ雑音で増える分散と観測で減る分散が釣り合う定常状態では $\dot P=0$ だから，
+\begin{align*}
+ 0&=q_g-P_\infty^2/r,\\
+ P_\infty&=\sqrt{q_gr},\\
+ K_\infty&=\frac{P_\infty}{r}
+ =\frac{\sqrt{q_gr}}{r}
+ =\sqrt{q_g/r}.
+\end{align*}
+分散は非負であるため正の根を選ぶ．ここで初めて，前節で固定ゲインの相補フィルタを最適化して得た $k_{\rm opt}$ に到達する．
+\begin{equation}
+ \boxed{k_{\mathrm{opt}}=K_\infty=\sqrt{q_g/r},
+ \qquad \tau_{\mathrm{opt}}=\sqrt{r/q_g}.}
+\end{equation}
+つまり，最適に固定ゲインを選んだ相補フィルタと，定常状態のカルマン・ビュシーフィルタは同じ推定方程式・同じゲインを持つ．図\ref{fig:gain-design-paths}に二つの導出経路の全体像を示す．
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,blk/.style={draw,rounded corners,align=center,text width=5.4cm,minimum height=1.0cm,fill=blue!5}]
+\node[blk] (a) at (0,0) {相補フィルタ\\固定ゲイン $k$ を選ぶ};
+\node[blk] (b) at (6.8,0) {離散カルマンフィルタ\\一標本の分散 $P^+$ を最小化};
+\node[blk] (c) at (0,-1.6) {定常分散を最小化\\$P(k)=q_g/(2k)+kr/2$};
+\node[blk] (e) at (6.8,-1.6) {離散ゲイン\\$K_d=P^-/(P^-+r/d)$};
+\node[blk] (f) at (6.8,-3.2) {連続時間への変換\\$K=\lim_{d\to0}K_d/d=P/r$};
+\node[blk] (g) at (6.8,-4.8) {定常分散\\$P_\infty=\sqrt{q_gr}$};
+\node[blk,fill=orange!12,text width=9.5cm] (h) at (3.4,-6.4) {同じ角速度フィードバックのゲイン\\$k_{\rm opt}=K_\infty=\sqrt{q_g/r}$};
+\draw[->] (a)--(c);
+\draw[->] (b)--(e);\draw[->] (e)--(f);\draw[->] (f)--(g);
+\draw[->] (c.south)--(0,-5.55)--(2.0,-5.55)--(2.0,-5.9);
+\draw[->] (g.south)--(6.8,-5.55)--(5.0,-5.55)--(5.0,-5.9);
+\end{tikzpicture}
+\caption{二通りの最小分散設計が同じ連続時間ゲインに到達する過程．離散カルマンゲインを直接 $k_{\rm opt}$ と等置するのではなく，周期で割って連続時間に換算し，さらに定常状態を考える．}
+\label{fig:gain-design-paths}
+\end{figure}
+
+\paragraph{ステップ5：有限の標本周期でも対応を確認する}
+実装では $d$ はゼロではない．前述の離散モデルで定常分散を $P_d$，定常補正率を $K_{d,\infty}$ とすると，
+\[
+ P_d^- = P_d+Q_d,\qquad
+ P_d=K_{d,\infty}R_d=(1-K_{d,\infty})(P_d+Q_d).
+\]
+最後の等式を展開し $P_d=K_{d,\infty}R_d$ を代入すると，
+\[
+ K_{d,\infty}P_d=(1-K_{d,\infty})Q_d,\qquad
+ \frac{K_{d,\infty}^2}{1-K_{d,\infty}}
+ =\frac{Q_d}{R_d}=\frac{q_g}{r}d^2.
+\]
+$a=d\sqrt{q_g/r}=dk_{\rm opt}$ とおけば $K_{d,\infty}^2+a^2K_{d,\infty}-a^2=0$ である．正の解を選んで整理すると，
+\begin{align*}
+ K_{d,\infty}&=\frac{\sqrt{a^4+4a^2}-a^2}{2},\\
+ \frac{K_{d,\infty}}{d}
+ &= k_{\rm opt}\frac{\sqrt{4+a^2}-a}{2}
+ \xrightarrow[d\to0]{}k_{\rm opt}.
+\end{align*}
+この計算からも離散ゲインと連続時間の平方根ゲインの関係を直接確認できる．例えば $q_g/r=4\,\mathrm{s}^{-2}$ とすれば連続時間では $k_{\rm opt}=2\,\mathrm{s}^{-1}$，時定数は0.5秒である．
+
+\begin{table}[H]\centering\small
+\begin{tabular}{rrrr}
+\hline
+周期 $d$ [s] & 定常 $K_{d,\infty}$ & 一回の補正割合 & $K_{d,\infty}/d$ [$\mathrm{s}^{-1}$]\\\hline
+0.100 & 0.180998 & 18.10\% & 1.8100\\
+0.010 & 0.019801 & 1.98\% & 1.9801\\
+0.001 & 0.001998 & 0.20\% & 1.9980\\\hline
+\end{tabular}
+\caption{標本周期を短くすると一回の補正割合は小さくなるが，一秒あたりの補正ゲインは $2\,\mathrm{s}^{-1}$ に近づく．}
+\end{table}
+なお誤差を毎周期 $(1-K_{d,\infty})$ 倍に減らす離散系の厳密な時定数は $-d/\log(1-K_{d,\infty})$ であり，$d/K_{d,\infty}$ は短周期での近似である．同じ離散極を指定する相補フィルタでは $K_d=1-\exp(-d/\tau)$ と設計できる．有限周期での最適値は採用した離散観測モデルによるため，連続式をそのまま一標本の補正率として用いてはいけない．
+
+観測の雑音強度 $r$ が4倍なら，このモデルでの最適時定数は2倍になる．周波数設計で同じ時定数を選べば同じ最小分散解を実現する．別の時定数も選べるが，その場合には別の応答を優先したことになる．共分散を調整してゲインを合わせる逆設計でも，得られるのは比 $q_g/r$ で，二つの強度の絶対値は決まらない．
+
+\subsection{なぜ相補フィルタは1パラメータで，カルマンフィルタは2パラメータなのか}
+\label{sec:noise-scale-versus-ratio}
+一軸・既知バイアスの一次相補フィルタの設定は時定数 $\tau$（または $k=1/\tau$）だけでよい．一方，ここまでのカルマン・ビュシーフィルタではジャイロ雑音強度 $q_g$ と傾斜観測雑音強度 $r$ の二つを設定した．さらに非定常の場合には初期誤差分散 $P(0)$ も必要である．では，定常ゲインを求めるだけなら比 $q_g/r$ で十分なのに，なぜ二つの強度を別々に持つのだろうか．
+
+\paragraph{比は推定値の応答を決め，絶対的な尺度は不確かさを決める}
+前節で得た二つの定常解を並べてみよう．
+\[
+ \boxed{k_{\rm opt}=K_\infty=\sqrt{\frac{q_g}{r}},\quad
+ \tau_{\rm opt}=\sqrt{\frac{r}{q_g}}},\qquad
+ \boxed{P_\infty=\sqrt{q_gr}}.
+\]
+左側は姿勢のずれを修正する速さ，右側は真の姿勢に対する推定誤差の分散である．比と積は別の情報である．実際，両方の雑音強度を同じ正の係数 $c$ 倍すると，
+\begin{align*}
+ q_g'&=cq_g,\qquad r'=cr,\\
+ K_\infty'&=\sqrt{\frac{cq_g}{cr}}=K_\infty,\qquad
+ \tau_{\rm opt}'=\tau_{\rm opt},\\
+ P_\infty'&=\sqrt{(cq_g)(cr)}=cP_\infty,\qquad
+ \sigma_\infty'=\sqrt{c}\,\sigma_\infty .
+\end{align*}
+ここで $\sigma_\infty=\sqrt{P_\infty}$ は推定誤差の標準偏差である．分散を100倍すると標準偏差は10倍になる．時定数は変わらない（図\ref{fig:noise-scale-comparison}）．逆に，時定数と定常誤差分散が分かれば，
+\[
+ q_g=P_\infty/\tau_{\rm opt},\qquad r=P_\infty\tau_{\rm opt}
+\]
+と二つの雑音強度を復元できる．つまり，二つの強度を指定することは，この定常モデルでは応答速度と不確かさの尺度を別々に指定することに相当する．
+
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrr}
+\hline
+設定 & $q_g$ [$\mathrm{rad}^2/\mathrm{s}$] & $r$ [$\mathrm{rad}^2\,\mathrm{s}$] & $\tau$ [s] & $\sigma_\infty$ [度]\\\hline
+低雑音 & $4\times10^{-6}$ & $10^{-6}$ & 0.5 & 0.081\\
+高雑音（強度100倍） & $4\times10^{-4}$ & $10^{-4}$ & 0.5 & 0.810\\\hline
+\end{tabular}
+\caption{雑音強度の比が等しければ最適な時定数は同じだが，実際に雑音が100倍の分散を持つセンサなら推定角の標準偏差は10倍になる．理想的な白色雑音モデルでの解析例．}
+\end{table}
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,x=.98cm,y=.55cm]
+\node[font=\small\bfseries] at (2.5,5.25) {同じ初期誤差からの平均応答};
+\draw[->] (0,0)--(5.5,0) node[right] {$t/\tau$};
+\draw[->] (0,0)--(0,4.8) node[above] {誤差 [度]};
+\foreach \t in {1,2,3,4,5}{\draw (\t,0)--(\t,-.12) node[below]{\t};}
+\foreach \v in {1,2,3,4}{\draw[gray!30] (0,\v)--(5,\v);\node[left] at (0,\v){\v};}
+\draw[blue,very thick,domain=0:5,samples=90] plot (\x,{4*exp(-\x)});
+\draw[orange!85!black,thick,dashed,domain=0:5,samples=90] plot (\x,{4*exp(-\x)});
+\node[align=center] at (3,2.6){両者は同じ曲線\\同じ時定数};
+\begin{scope}[xshift=8.1cm]
+\node[font=\small\bfseries] at (1.65,5.25) {定常誤差の標準偏差};
+\draw[->] (0,0)--(3.7,0);
+\draw[->] (0,0)--(0,4.8) node[above]{度};
+\foreach \v in {0.2,0.4,0.6,0.8}{\draw[gray!30] (0,{5*\v})--(3.5,{5*\v});\node[left] at (0,{5*\v}){\v};}
+\fill[blue!55] (.45,0) rectangle (1.35,.405);
+\fill[orange!75] (2,0) rectangle (2.9,4.05);
+\node[above] at (.9,.405){0.081};
+\node[above] at (2.45,4.05){0.810};
+\node[below] at (.9,0){低雑音};
+\node[below] at (2.45,0){高雑音};
+\end{scope}
+\end{tikzpicture}
+\caption{同じ時定数でも不確かさは異なる．左は同じ初期誤差を与えた平均応答（雑音の平均はゼロ），右は表の雑音強度に対応する定常誤差の標準偏差．}
+\label{fig:noise-scale-comparison}
+\end{figure}
+
+\paragraph{同じデータなら推定値は変わらないが，報告する分散は変わる}
+定常ゲインを固定して同じ初期推定値，同じセンサ系列を入力すれば，$q_g,r$ の両方を $c$ 倍しても推定姿勢の時系列は変わらない．変化するのはフィルタが計算・報告する分散である．実際のセンサの雑音が変わっていないなら真の誤差も変わらない．単に仮定した分散を過大・過小に評価しただけである．一方，センサ自体の雑音強度が表のように変わった場合は，最適ゲインが同じでも実際の推定誤差のばらつきは異なる．この二つの場合を混同してはならない．
+
+定常状態に限らず，初期共分散も $P'(0)=cP(0)$ として同じ倍率で変えるなら，Riccati方程式
+\[
+ \dot P'=cq_g-\frac{(cP)^2}{cr}=c\dot P,\qquad
+ K'(t)=\frac{cP(t)}{cr}=K(t)
+\]
+から，全時刻でゲインは同じになる．初期分散を固定して雑音強度だけを変えれば，起動直後などの非定常ゲインは一般に異なる．離散カルマンフィルタでも $Q_d,R_d,P_0$ を共通倍率で変えれば同じゲインになる．
+
+\paragraph{相補フィルタには誤差分散がないのか}
+分散という概念がないわけではない．どの推定器にも真値との誤差があり，その統計的な分散を定義できる．標準的な固定ゲインの相補フィルタは，その分散を推定器内部で逐次計算しなくても姿勢を更新できる．この点がパラメータを一つにできる理由である．$q_g,r$ が既知なら，先の式
+\[
+ \dot P=-2kP+q_g+k^2r,\qquad
+ P_\infty(k)=\frac{q_g}{2k}+\frac{kr}{2}
+\]
+を使って固定ゲイン相補フィルタの誤差分散を別途評価することもできる．$k$ を最適値にすればその分散もカルマン・ビュシーフィルタの定常値と一致する．しかし，時定数だけから分散の絶対値を知ることはできない．
+
+\begin{table}[H]\centering\small
+\begin{tabular}{p{.26\linewidth}p{.29\linewidth}p{.31\linewidth}}
+\hline
+ & 一次相補（既知バイアス） & 一軸カルマン・ビュシー\\\hline
+設計入力 & $\tau$ または $k$ & $q_g,r$，非定常なら初期分散 $P(0)$\\
+推定値の更新 & 固定ゲイン & $P(t)/r$ でゲインを計算\\
+不確かさ & 標準形は逐次伝播しない & 誤差分散を逐次伝播\\
+定常時の対応 & $k=\sqrt{q_g/r}$ なら同じ応答 & $P_\infty=\sqrt{q_gr}$ も得る\\\hline
+\end{tabular}
+\caption{相補フィルタとカルマンフィルタのパラメータ数の違い．単純な一軸モデルの比較であり，一般のPI型・MEKFの全パラメータ数を表すものではない．}
+\end{table}
+
+\paragraph{ロボットで分散の絶対値が重要になるとき}
+姿勢を推定するだけなら，同じゲインを持つ単純な相補フィルタで十分な条件もある．一方，後段の状態推定器に姿勢の不確かさを渡す場合，観測を欠落した後にどの程度信用できるか判断する場合，残差を予測分散で規格化して外乱棄却する場合には，分散の絶対値にも意味がある．例えば後述するNIS棄却では，観測残差が同じでも予測残差の共分散を $c$ 倍すればNISは $1/c$ 倍になる．したがって共分散の尺度を変えると棄却の判定が変わり，推定姿勢も変わり得る．ここでは固定ゲインで棄却なしの定常等価性とは区別する．またバイアスを推定する場合にはバイアスの雑音強度 $q_b$ が加わり，PI相補にも比例・積分の二つのゲインが現れる．次章ではその対応を導く．
+
+データシートの雑音密度からは，帯域・単位・姿勢を指定した条件下で強度を見積もれる．ロボットが生む並進加速度，振動，温度によるバイアス変化は別にモデル化・同定する．観測の信頼度を変えるMEKFではゲインも時間・方向で変わる．上の等価性が成り立つ対象は，一軸線形・定常の最小分散推定である．

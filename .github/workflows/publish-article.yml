@@ -11,6 +11,14 @@ on:
         description: Name of the PDF and HTML bundle
         required: true
         type: string
+      figures_artifact:
+        description: Optional artifact containing generated vector figures
+        type: string
+        default: ''
+      figures_dir:
+        description: Destination directory for generated figures
+        type: string
+        default: ''
       lang:
         type: string
         default: ja
@@ -39,6 +47,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - name: Download generated figures
+        if: inputs.figures_artifact != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.figures_artifact }}
+          path: ${{ inputs.figures_dir }}
       - name: Install publishing tools
         run: |
           python -m pip install lxml==6.0.2 playwright==1.56.0

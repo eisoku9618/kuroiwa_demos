@@ -60,6 +60,9 @@ Only the default branch can stage a Pages artifact. A deployment replaces
 the repository site, so combine multiple articles into one site before
 deploying them together.
 
-Keep article-specific numerical checks in the caller. The
+For articles with generated figures, upload the vector PDFs from a preceding
+job and pass the artifact name as `figures_artifact` and the figure directory
+as `figures_dir` to the shared workflow. The HTML edition converts those PDFs
+to SVG. Keep article-specific numerical checks in the caller. The
 [writing workflow](../../.github/workflows/technical-writing.yml) runs the
 [shared editorial checks](../../CONTRIBUTING.md) independently.

@@ -1,0 +1,244 @@
+\documentclass[a4paper,xelatex,10pt,ja=standard]{bxjsarticle}
+\setCJKmonofont{Noto Sans Mono CJK JP}
+\usepackage{amsmath,amssymb,graphicx,float}
+\usepackage{tikz}
+\usepackage[unicode,hidelinks]{hyperref}
+\title{IMU姿勢推定の設計と性能比較\\補正の時定数，カルマンゲイン，並進加速度の影響}
+\author{kuroiwa\_demos}
+\date{}
+\begin{document}
+\maketitle
+
+\input{design.tex}
+\input{bias_design.tex}
+\section{一軸のP・PIフィードバックを三次元の回転に拡張する}
+\input{taxonomy.tex}
+\input{nonlinear_intro.tex}
+\subsection{四元数の一次相補：バイアスが残っても傾斜を戻せる}
+一次相補\hyperlink{ref-cf}{[1]}を三次元に拡張する際，本稿ではEuler角の各成分を独立に混ぜない．機体から世界への回転を単位四元数 $q_k$ とし，その回転行列を $R(q_k)$，世界の上向き単位ベクトルを $u=(0,0,1)^\mathsf{T}$ とする．まず加速度計が観測する量を確認する．世界でのIMUの並進加速度を $a^W$，重力加速度の大きさを $g$ とすると，理想的な比力は $f=R^\mathsf T(a^W+gu)$ である．静止時は $f/g=R^\mathsf T u$ となる．運動学から並進加速度の推定値が得られる場合には，その機体座標表現 $a_{\rm nom}$ を同じ単位で比力から差し引く．静止・純回転なら $a_{\rm nom}=0$ とおいてよい（回転中心にIMUがある場合）．まず $w=1$ の通常の比例フィードバックを考え，信頼度 $w$ の決め方は外乱の章で扱う．
+\begin{align*}
+f_c&=f-a_{\rm nom},&
+m&=\frac{f_c}{\|f_c\|},&
+h&=R(q_k)^\mathsf{T}u,\\
+e&=m\times h,&
+\omega_c&=\omega_m-\hat b+k_P w e .
+\end{align*}
+$w\in[0,1]$ は正規化前の $\|f_c\|$ と重力ノルムの比較などから決める信頼度である．零・無効な比力は更新に使わない．$m$ と $h$ の角度が $\theta$ なら $\|e\|=\sin\theta$ であり，外積は機体座標での補正軸を与える．四元数は右から掛けて更新する．
+\begin{align*}
+d&=\Delta t\,\omega_c,\qquad
+\delta q=\begin{pmatrix}\cos(\|d\|/2)\\
+d\,\sin(\|d\|/2)/\|d\|\end{pmatrix},\\
+q_{k+1}&=q_k\otimes\delta q .
+\end{align*}
+$d=0$ では $\delta q=(1,0,0,0)^\mathsf{T}$ とする．これは指数写像による離散更新であり，RPYの変換も特異点もない．外積が反平行でも零になるため，180度誤差からの自動復帰を保証するわけではない．
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[every node/.style={font=\small},box/.style={draw,rounded corners,align=center,minimum height=.85cm,minimum width=3cm}]
+\node[box] (a) at (-3,0) {補償後の比力\\$f_c=f-a_{\rm nom}$};
+\node[box] (h) at (3,0) {予測鉛直\\$h=R(q_k)^\mathsf{T}u$};
+\node[box] (m) at (-3,-1.5) {正規化・信頼度\\$m,\ w$};
+\node[box] (e) at (0,-2.8) {方向誤差と比例補正\\$k_P w(m\times h)$};
+\node[box] (g) at (-4,-4.4) {ジャイロ\\$\omega_m-\hat b$};
+\node[draw,circle,minimum size=.65cm] (sum) at (0,-4.4) {$+$};
+\node[box] (q) at (0,-5.8) {四元数の積分\\$q_{k+1}=q_k\otimes\delta q$};
+\draw[->] (a)--(m);
+\draw[->] (m)--(e);
+\draw[->] (h)--(e);
+\draw[->] (e)--(sum);
+\draw[->] (g)--(sum);
+\draw[->] (sum)--(q);
+\draw[->] (q.east) -- (5.1,-5.8) -- (5.1,0) -- (h.east);
+\end{tikzpicture}
+\caption{四元数を保持する一次相補フィルタ．フィードバックは次周期の予測鉛直を作る．姿勢補正は角速度へ加えるだけであり，バイアス推定は別経路に置ける．}
+\end{figure}
+
+\paragraph{三次元でも，固定バイアスで傾斜をどれだけ保てるか}
+重力で観測できる一つの傾斜成分を考える．小角度で重力観測が正しく，$w=1$，残留ジャイロバイアス $\delta b=b-\hat b$ が一定なら，真の傾斜誤差をここでは $e_{\rm true}$ と書くと，
+\[
+\dot e_{\rm true}=\delta b-k_P e_{\rm true},\qquad
+ e_{\rm true}(t)=e_{\rm true}(0)e^{-k_Pt}+\frac{\delta b}{k_P}(1-e^{-k_Pt}).
+\]
+従って時定数は $\tau=1/k_P$，定常誤差は $\tau\delta b$ である．$w$ が正の一定値なら実効時定数は $1/(k_P w)$ となる．今回の基準実装は $k_P=2\,\mathrm{s}^{-1}$，$\tau=0.5\,\mathrm{s}$，起動時の静止2秒（200 Hz，400標本）の平均を $\hat b$ として固定する．残留バイアスが $0.1$ 度毎秒なら，単純積分は20秒で2度ずれるが，この一次相補の観測可能な傾斜の定常誤差は0.05度である．これはバイアスを消したのではなく，姿勢誤差を抑えた結果である．
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=.42cm,y=2cm,every node/.style={font=\small}]
+\draw[->] (0,0)--(21,0) node[right]{時間 [s]};
+\draw[->] (0,0)--(0,2.25) node[above]{誤差 [度]};
+\foreach \t in {5,10,15,20}{\draw (\t,0)--(\t,-.03) node[below]{\t};}
+\foreach \v in {0.5,1,1.5,2}{\draw[gray!30] (0,\v)--(20,\v);\node[left] at (0,\v){\v};}
+\draw[thick,orange] (0,0)--(20,2) node[above left]{ジャイロ積分};
+\draw[thick,blue,domain=0:20,samples=100] plot (\x,{.05*(1-exp(-2*\x))});
+\draw[dashed,blue] (0,.05)--(20,.05);
+\node[above,blue] at (13,.09){一次相補：0.05度};
+\end{tikzpicture}
+\caption{初期傾斜誤差ゼロ，残留バイアス0.1度毎秒，正しい重力観測という一次元小角度モデルの解析解．重力軸まわりの方位誤差には適用できない．}
+\end{figure}
+
+\subsection{Mahony：比例フィードバックにバイアス推定を加える}
+前章で得た一軸のPIフィードバックは，方向誤差を外積で表せばそのまま三次元の更新構造に拡張できる．
+
+Mahony\hyperlink{ref-mahony}{[2]}の明示的相補フィルタは上の比例経路に $\dot{\hat b}=-k_I e$ を加える（重み付き実装では $e$ に $w$ を掛ける）．積分は正しい観測が続けば残留バイアスを減らすが，外乱を傾斜誤差と解釈して積分すればその影響が外乱終了後にも残る．後述するMEKFも観測モデルの誤りによりバイアスを誤更新し得る．一次相補はその経路がなく短時間の外乱に頑健になり得るが，長期のバイアス変動，欠測中のドリフト，方位推定には弱い．
+
+\subsection{姿勢補正とバイアス推定を分離する}
+P型は単純だがバイアスを学習しない．PI型はバイアスを学習するが誤観測を取り込む．そこで，姿勢補正はP型のまま，バイアスだけ別の信頼できる観測で更新するという選択肢が生まれる．Valentiら\hyperlink{ref-valenti}{[11]}の第5.3--5.4節では四元数相補フィルタに加速度ノルムによる適応ゲインと静止時のみの低域通過バイアス推定を組み合わせる．同方式はROSの \texttt{imu\_complementary\_filter} として公開されている\hyperlink{ref-ros-cf}{[19]}．姿勢補正の具体的な四元数合成は本稿の外積法と異なるが，バイアス更新の分離という点で直接の先行研究である．他の実装における静止時バイアス推定・独立KFの例は付録\ref{sec:extended-bench}節にまとめる．ヒューマノイドでもAllgeuerとBehnkeの非線形相補フィルタ\hyperlink{ref-allgeuer}{[20]}が実機で検証されている（こちらはPI型である）．
+
+\begin{table}[H]\centering\small
+\begin{tabular}{p{.21\linewidth}p{.35\linewidth}p{.31\linewidth}}
+\hline
+方式 & 姿勢補正 & バイアス更新\\\hline
+本稿の一次相補 & 外積の比例補正 & 初期平均を固定\\
+Valenti (2015) & 四元数補正・適応ゲイン & 静止時だけ低域通過\\
+Mahony & 外積の比例補正 & 方向誤差の積分\\\hline
+\end{tabular}
+\caption{姿勢とバイアスの推定経路を比較する．静止時推定と運動中推定を区別する．}
+\end{table}
+
+ロボット向けの候補として，姿勢は上述の一次相補のままにし，ロボットが静止していると確認できる場合だけ独立にバイアスを更新する．
+\[
+\hat b_{k+1}=
+\begin{cases}
+\hat b_k+\alpha_b(\omega_{m,k}-\hat b_k),&s_k=1,\\
+\hat b_k,&s_k=0,
+\end{cases}
+\qquad \alpha_b=1-e^{-\Delta t/\tau_b}.
+\]
+$s_k$ は静止判定，$\tau_b$ は姿勢の時定数とは独立なバイアスの時定数である．真に角速度が零なら全三軸のバイアスを直接観測できる．関節速度零だけでは浮遊基部の静止を保証しないため，接触状態，基部運動，IMUの分散，静止継続時間を併用する．運動学から独立に信頼できるIMU角速度 $\omega_{\rm kin}$ が求まる場合には，$\omega_m-\omega_{\rm kin}$ をバイアス観測とする拡張も考えられるが，浮遊基部では関節速度だけから絶対角速度は得られない．いずれも本稿の固定バイアス比較とは別方式であり，未検証である．長時間静止しない場合の追従性，誤静止判定，温度変化を評価する必要がある．
+
+\input{aekf_mekf.tex}
+\subsection{MEKF：どの方向の予測がどれだけ不確かか}
+MEKF\hyperlink{ref-mekf}{[6]}\hyperlink{ref-sola}{[7]}では，回転の公称値を四元数で，その周囲の誤差を三次元ベクトルで持つ．姿勢誤差とバイアス誤差の相互共分散があるため，傾斜を測ることでバイアスも修正できる．欠測中に成長した不確かさは，観測再開時のゲインに反映される．次節で予測・更新の具体的な式を導く．
+
+
+\subsection{MEKFの伝播・観測更新・リセット}
+右乗法の誤差状態カルマンフィルタ（MEKF）では真の回転を $R=\hat R\exp([\delta\theta]_\times)$，真のバイアスを $b=\hat b+\delta b$ と置く．角括弧は外積行列である．既存の\href{https://github.com/eisoku9618/kuroiwa_demos/blob/master/tex/KalmanFilter/kf.tex}{加法型EKF（前編）}と違い，共分散の姿勢部分は局所回転の3成分で持つ．角速度 $\omega=\omega_m-\hat b$ に対して，一次近似した連続時間誤差と重力観測の係数は
+\[
+ F=\begin{pmatrix}-[\omega]_\times&-I\\0&0\end{pmatrix},
+ \qquad H=\begin{pmatrix}[h]_\times&0\end{pmatrix}.
+\]
+観測の符号は $\exp(-[\delta\theta]_\times)h\simeq h+[h]_\times\delta\theta$ から確認できる．遷移 $\Phi(t)=\exp(Ft)$ と連続状態雑音強度 $S$ を使い，$Q_d=\int_0^{\Delta t}\Phi(t)S\Phi(t)^\mathsf{T}\,dt$ として $P^-=\Phi P\Phi^\mathsf{T}+Q_d$ を求める．短周期の一次近似は $Q_d\simeq S\Delta t$ である．
+
+$h$ に直交する二つの直交単位列を持つ行列 $U$ を選ぶ．残差は $U^\mathsf{T}(m-h)$，観測行列は $C=U^\mathsf{T}H$ となる．補償後の比力 $v=f_c$ に対する正規化の微分 $D=(I-mm^\mathsf{T})/\|v\|$ で比力の共分散を写し，さらに $U$ へ射影して観測分散 $V$ を作る．滑り方向の分散を増やせば対応する補正は弱まる．完全棄却時は予測共分散を保持する．同じジャイロを補償と予測に使うと両者の雑音が相関する．独立性を仮定した次の更新の信頼区間はその場合に過小となり得る．
+
+ゲイン $K=P^-C^\mathsf{T}(CP^-C^\mathsf{T}+V)^{-1}$ に残差を掛け，回転誤差 $d$ とバイアス修正を得る．積分を凍結する場合はゲインのバイアス行をゼロにし，同じゲインでJoseph形式 $(I-KC)P^-(I-KC)^\mathsf{T}+KVK^\mathsf{T}$ を評価する．$\hat R\leftarrow\hat R\exp([d]_\times)$ とバイアス加算後，誤差をゼロに戻す．回転ブロック $I-[d]_\times/2$，バイアスブロック $I$ の一次リセット行列で共分散を両側から変換する．\href{https://arxiv.org/abs/1711.02508}{Solà (2017), Quaternion kinematics for the error-state Kalman filter}．
+
+
+\begin{table}[H]\centering\small
+\begin{tabular}{p{.23\linewidth}p{.21\linewidth}p{.21\linewidth}p{.21\linewidth}}
+\hline
+ & 一次相補 & Mahony & MEKF\\\hline
+姿勢表現 & 四元数 & 四元数 & 四元数と局所誤差\\
+姿勢補正 & 比例 & 比例 & カルマンゲイン\\
+逐次バイアス & なし & 方向誤差の積分 & 相互共分散で更新\\
+共分散 & なし & なし & あり\\
+誤観測の履歴 & 姿勢に残る & 姿勢とバイアスに残る & 姿勢・バイアス・共分散に影響\\
+RPY特異点 & なし & なし & なし\\\hline
+\end{tabular}
+\caption{本稿の実装の比較．六軸のみではいずれも絶対方位を観測できない．}
+\end{table}
+\input{mekf_modes.tex}
+\input{observer_equivalence.tex}
+\input{model.tex}
+\input{tuning.tex}
+\section{どの推定器を選ぶか：同じ入力で比較する}
+\label{sec:core-benchmark}
+周波数設計・角速度フィードバック・最小分散設計を互いに排他的な三種類のフィルタと考えてはならない．一軸の線形定常問題で最適ゲインを揃えれば同じ推定器になり，三次元化・バイアス推定・観測の信頼度の扱いで違いが生まれる．ここでは最小構成のP型，そのPI拡張であるMahony，逐次ゲインを計算するMEKFを主比較とする．実装上の変種を含む全結果，設定，公開ベンチマークとの関係は付録\ref{sec:extended-bench}節に示す．
+
+\subsection{まず同じ局所応答で比較する}
+表\ref{tab:core-tilt}は既存の合成試験から主比較の三方式のみを抽出したものである．標本周期5 ms，最初の2秒の静止後に既知の初期姿勢から開始し，左右で三軸回転と雑音を共通化する．並進あり試行は4--8秒に最大 $0.2g$ の水平加速を加える．P型は $k_P=2$，Mahonyは $k_P=2,k_I=1$．MEKFは $q_g/r=2,q_b/r=1$ の一軸定常解で初期共分散を設定した局所極を揃える試験である．「適応」は前章で説明した加速度ノルムの共通信頼度 $w$ を用い，P型・PI型では補正経路，MEKFでは観測分散 $V/w$ へ反映した．
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrrrr}
+\hline &\multicolumn{2}{c}{回転のみ}&\multicolumn{2}{c}{水平加速中}&\multicolumn{2}{c}{加速終了後}\\
+方式 & 元 & 適応 & 元 & 適応 & 元 & 適応\\\hline
+一次相補P & 0.0489 & 0.0489 & 6.4691 & 2.2990 & 1.4013 & 0.5963\\
+Mahony PI & 0.0338 & 0.0338 & 7.7305 & 3.1910 & 1.9264 & 0.9539\\
+MEKF & 0.0335 & 0.0335 & 7.7218 & 3.8921 & 1.7998 & 0.8257\\\hline
+\end{tabular}
+\caption{傾斜RMSE（度）．回転のみと加速中は4--8秒，終了後は8--12秒．乱数種10個をプールした既存試験の抜粋（全結果は表\ref{tab:synthetic-rmse}）．}
+\label{tab:core-tilt}
+\end{table}
+回転だけの場合にはMahonyとMEKFの誤差は近く，局所応答を揃えた結果と整合する．並進加速時はバイアス推定を持たないP型の誤差が小さい．前章の解析で見たように，誤った観測をバイアスに学習する経路を持たないことは有利に働き得る．ただしこの比較だけから性能差の原因を一つに断定することはできない．また，共通のノルム重みでもPI型とMEKFは異なる補正を行うため，適応時の差が増える．
+
+\subsection{実際の雑音で校正し，外乱判定の効果を分ける}
+上のMEKFは同じ局所極を持つように設計した基準であり，センサの雑音値から校正したゲインとは異なる．次は独立標本の雑音・バイアス変動に基づくMEKFと，従来の固定ゲインP・PIを比較した既存のCI試験の抜粋である．3度の共通棄却は全方式へ同じ標本を渡すための診断条件であり，各推定器の独自機能は使用していない．
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrr}\hline
+& 一次相補P & Mahony & MEKF & ジャイロのみ\\\hline
+回転のみ & 0.317 & 0.301 & 0.290 & 0.655\\
+並進あり & 0.419 & 0.577 & 2.304 & 0.655\\
+特異姿勢・並進あり & 0.445 & 0.493 & 0.545 & 0.472\\
+10\%残差 & 0.526 & 0.831 & 3.991 & 0.655\\
+ノルム一定外乱 & 2.159 & 4.212 & 4.900 & 0.655\\\hline
+\end{tabular}
+\caption{共通3度棄却での姿勢全体のRMSE（度）．乱数種20--22，10秒間，既知初期姿勢．特異姿勢はピッチ90度後の長手軸回転を含む．6軸では絶対方位は不可観測であり，共通初期方位からの誤差も含む指標である．}
+\end{table}
+短時間・初期値既知のこの条件ではP型が外乱時に強い．ただし固定ゲインの調整機会，誤差の時間尺度，バイアスの変化，観測モデルの違いが残り，アルゴリズムだけの優劣を確定した試験ではない．共通棄却の基準は別のジャイロ積分であるため，長時間のドリフトや初期誤差で正しい観測を拒否することもある．
+
+\subsection{長時間・独自の棄却機能ありの場合}
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrr}\hline
+方式 & 並進 & 特異姿勢 & 10\%残差 & 60秒\\\hline
+一次相補P & 4.19 & 4.19 & 0.53 & 5.34\\
+Mahony PI & 7.10 & 5.01 & 0.83 & 12.71\\
+MEKF（雑音校正） & 38.88 & 26.95 & 3.99 & 43.45\\
+MEKF（NIS棄却） & 0.41 & 0.26 & 1.68 & 0.87\\
+ジャイロのみ & 0.65 & 0.47 & 0.65 & 10.29\\\hline
+\end{tabular}
+\caption{個別機能あり，共通棄却・ノルム重みなしのCI再生結果の抜粋（姿勢全体RMSE，度）．乱数種20--22，初期姿勢既知．60秒試行にはバイアス変動と周期的加速がある．\href{https://github.com/eisoku9618/kuroiwa_demos/actions/runs/49092090459/job/151010689329}{実行ログ}．}
+\end{table}
+ここでNIS（正規化イノベーション二乗）とは，予測残差の大きさをその予測分散で規格化した指標である（前章参照）．雑音校正MEKFは重力観測モデルが破れた場合に大きく誤るが，NIS棄却を加えると同じ推定構造でも大きく改善する．10\%残差条件では逆にP型が良い．これは外乱判定・モデルとゲインの効果を推定器本体から分けるべき理由である．NISに相当する方向残差判定をP型にも導入できるが，共分散による残差の規格化はMEKF固有の利点である．棄却後の再捕捉や緩やかなノルム一定外乱は別の問題として残る．
+
+\subsection{結論：原理の優劣より設計条件を選ぶ}
+\begin{table}[H]\centering\small
+\begin{tabular}{p{.23\linewidth}p{.31\linewidth}p{.33\linewidth}}
+\hline
+設計の観点 & 適する条件 & 限界\\\hline
+周波数設計（一次相補P） & 観測が単純で帯域・応答時間を明示したい & 固定バイアスの仮定，方向別の不確かさを持たない\\
+角速度フィードバック（Mahony等） & 回転群上で姿勢を維持し，収束モードを直接設計したい & 積分への誤観測混入，ゲインは別途設計\\
+分散最小化（MEKF） & 観測の方向別誤差，欠測，複数センサ，誤差相関が重要 & 正しいモデルと雑音校正が必要，非線形では局所近似\\\hline
+\end{tabular}
+\caption{三つの観点は排他的ではない．相補フィルタはフィードバック実装でき，最小分散で相補ゲインを設計できる．}
+\end{table}
+一軸線形・既知バイアス・定常で同じ最適ゲインなら周波数設計と最小分散設計に性能差はない．三次元で状態・観測が時間変動し不確かさの推定が必要ならMEKFが有用であり，モデルが誤っている場合には最小分散の設計が実際の最小誤差を保証しない．ロボットでは運動学で既知の加速度を補償したうえでP型・PI型を単純な基準実装とし，要求精度を満たすか確認する．固定ゲインで十分なら，共分散計算を省けること，設定と検証が簡単なことが利点である（\ref{sec:why-not-always-mekf}節）．ただしCPUに余裕があり，雑音モデルを適切に校正でき，方向別の不確かさや観測欠落，接触を含む状態推定が重要なら，初めからMEKFを選択することも合理的である．計算時間は本稿では実測していないので，計算負荷だけから実機の選択を決めることはできない．この提案は合成試験と理論に基づく設計方針であり，独立バイアス推定を加えた方式の実機優位性は未検証である．
+
+
+\section{ロボットに適用する：起動時に決められる量}
+前章までの比較では既知の初期姿勢を使った．実機ではその初期値をどう得るのか．まず起動時の静止窓で，観測できる初期姿勢とジャイロバイアスを決める．世界座標 $W$ の上向き単位ベクトルを $u$，重力を $-gu$，IMU座標から世界座標への回転を $R$ とする．センサ軸は既知の取付回転で胴体軸に合わせる．IMU位置の世界加速度を $a$ とすると，加速度計の比力は $f=R^\mathsf{T}(a+gu)$ である．机上に上向きに置いたセンサは正の $g$ を返す．
+\begin{figure}[H]
+\centering\includegraphics[width=.84\linewidth]{figures/frames.pdf}
+\caption{座標と比力．左は支持点とIMUの相対位置，右は水平加速時の比力の成分を示す．}
+\end{figure}
+例として200 Hzで2秒間，角速度の大きさとばらつき，比力の平均ノルムと方向の散らばりを調べる．両足荷重・関節速度も利用する．閾値は実機の温度範囲，振動，想定バイアスを含めて校正する．等速旋回や一定並進加速度では小さい分散だけで静止を証明できない．
+\begin{figure}[H]
+\centering\includegraphics[width=.84\linewidth]{figures/startup.pdf}
+\caption{静止窓の採否．条件を外れたら窓を取り直す．}
+\end{figure}
+採用した比力平均の単位方向 $(x,y,z)$ から，ZYX順でロールを $\operatorname{atan2}(y,z)$，ピッチを $\operatorname{atan2}(-x,\sqrt{y^2+z^2})$ と置く．ヨーの初期値は座標の約束としてゼロとする．鉛直まわりに全体を回しても重力観測は変化しない．真の角速度をゼロとおける場合だけジャイロ平均を3軸バイアスの初期値にする．静止姿勢の鉛直軸バイアスは傾斜観測だけでは決まらない．加速度バイアスと傾きも一姿勢だけでは分離できない．
+
+\section{応用例：歩行中に重力観測を採用できるか}
+\label{sec:kinematic-compensation}
+起動時の傾斜観測は静止中なら有効だが，歩行中には並進加速度が混ざる．前章の合成試験で仮定した運動学補償を実機でどう構成するかを考える．IMUと軸を合わせた機体座標から世界座標Wへの回転を $R$ とする．IMU位置から接触点までの機体座標相対位置を $\mathbf r_F$ と置く．
+\begin{equation}
+ \mathbf p_F^W=\mathbf p_I^W+R\mathbf r_F.
+\end{equation}
+$\dot R=R[\boldsymbol{\omega}]_\times$ を使って二階微分すると，接触点の加速度は
+\begin{equation}\label{eq:robot-foot}
+ \mathbf a_F^W=\mathbf a_I^W+R(\ddot{\mathbf r}_F+2\boldsymbol{\omega}\times\dot{\mathbf r}_F
+ +\dot{\boldsymbol{\omega}}\times\mathbf r_F+\boldsymbol{\omega}\times(\boldsymbol{\omega}\times\mathbf r_F)).
+\end{equation}
+固定接触点を仮定できるなら $\mathbf a_F^W=0$ なので，括弧内の負値が機体座標でのIMU加速度となる．滑りや着地で拘束が破れると，差し引き後の比力には接触点加速度に起因する残差が入る．接地信頼度に応じて姿勢補正およびバイアス推定の重みを下げる．単に足元が傾いているだけでは固定接触点の仮定は破れない．
+固定台上の腕なら，台座から順運動学を二階微分してIMU位置の加速度を計算できる．浮遊ベースでは関節角だけで並進加速度は決まらず，式\eqref{eq:robot-foot}で選んだ支持点が静止しているという追加情報が要る．補償値を $c=a_{\rm nom}$ として $v=f-c=f_c$ を形成し，その向きを鉛直の候補にする．足の角を支点に転がるとき，足裏中央は固定点ではない．左右脚の予測差と荷重変化を記録すれば，どの仮定が破れたか追跡できる．エンコーダの二階差分と角加速度は雑音を増幅する．平滑化後の時刻にIMUを同期し，遅延を含めて残差を評価する．
+\begin{figure}[H]
+\centering\includegraphics[width=.84\linewidth]{figures/06_robot_pipeline.pdf}
+\caption{推定器への入力経路．比力から予測加速度を引き，接触信頼度は補正とバイアス推定に別々に渡す．}
+\end{figure}
+\section{補正を止め，歩行中に再開する}
+予測鉛直 $h=\hat R^\mathsf{T}u$ と観測鉛直 $m=v/\|v\|$ の角度，比力ノルム，足圧，左右足が与える速度の不一致を監視する．衝突時の飽和，欠測，ゼロノルムは正規化前に棄却する．角度だけを判定に使うと，長い欠測の後には姿勢予測がずれていても観測を棄却し続ける．
+\begin{figure}[H]
+\centering\includegraphics[width=.84\linewidth]{figures/gate.pdf}
+\caption{支持脚切替後の復帰．姿勢とバイアスで異なる連続確認時間を使う．}
+\end{figure}
+比例積分型では補正角速度を $w k_P(m\times h)$，バイアス変化率を $-w_b k_I(m\times h)$ とする．疑わしい接地では $w_b=0$ として積分を止め，$0\leq w\leq1$ で姿勢の補正を弱める．着地直後は両方をゼロにしてジャイロで進める．安定荷重と残差が連続して戻ったら $w$ を徐々に上げ，積分はさらに長い窓の後に戻す．長時間の空中動作後には再静止で傾斜を再取得し，ヨーを保つ．緩い滑りは判定を通ることがある．補償後の一定加速度を傾きから分離するには独立な情報が要る．
+足位置と胴体速度も制御に必要なら，固定接触点を状態に加え，エンコーダによる相対位置を観測する．離地時に古い拘束を外し，着地時には新しい接触点と相互共分散を初期化する．Bloeschらは脚運動学とIMUの整合性を，Hartleyらは接触援用不変EKFを二足ロボットでも評価した．姿勢単体モデルに運動学補償を加えるだけでは足位置や速度の事後分布は得られない．\href{https://www.roboticsproceedings.org/rss08/p03.html}{Bloesch et al. (2012), RSS}．\href{https://roboticsproceedings.org/rss14/p50.html}{Hartley et al. (2018), RSS}．
+
+\input{references.tex}
+\input{appendix.tex}
+\end{document}

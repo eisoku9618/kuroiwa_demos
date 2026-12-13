@@ -1,0 +1,159 @@
+\clearpage
+\appendix
+\section{付録：各方式の更新を一標本ずつ追う}
+以下ではジャイロをrad/s，時刻差を秒で扱う．機体から世界への姿勢を $R$，世界の上向き単位ベクトルを $u$ とする．重力として使える比力の単位方向を $m$ と置く．センサが飽和した標本や比力のノルムがゼロの標本は正規化前に除く．各節は同じ問い，すなわち「ジャイロの予測を加速度でどう直すか」に答える．
+
+\subsection{一次相補フィルタ：二つの帯域を足す}
+一軸の補正済みジャイロ角速度を $\omega$，加速度から得た傾斜を $y$ とする．時定数 $\tau$ を決めると，加速度側の低域通過特性とジャイロ積分角側の高域通過特性が決まる\hyperlink{ref-cf}{[1]}．離散実装の一例ではまず予測角 $\theta^-=\hat\theta+\omega\Delta t$ を作り，次に差 $y-\theta^-$ の割合 $1-\exp(-\Delta t/\tau)$ を足す．角度の折り返しをまたぐ場合は最短の角度差を使う．
+
+\[
+ \alpha=\exp(-\Delta t/\tau),\qquad
+ \hat\theta_k=\alpha(\hat\theta_{k-1}+\omega_k\Delta t)+(1-\alpha)y_k .
+\]
+例えば200 Hz，$\tau=0.5$ 秒では $\alpha=0.99005$．一標本で観測と予測の差の約1\%を戻す．$\alpha$ は前回の角度だけでなく，その間にジャイロが測った回転にも掛かる．
+\begin{figure}[H]\centering
+\begin{tikzpicture}[box/.style={draw,rounded corners,align=center,text width=3.85cm,minimum height=.95cm,font=\small},signal/.style={->,thick}]
+\node[box] (a) at (0,0) {前回の推定と角速度\\$\hat\theta_{k-1},\ \omega_k$};
+\node[box] (b) at (5.3,0) {積分して予測\\$\theta^-=\hat\theta_{k-1}+\omega_k\Delta t$};
+\node[box] (c) at (0,-1.75) {加速度から傾斜\\$y_k$};
+\node[box] (d) at (5.3,-1.75) {重み付き和\\$\alpha\theta^-+(1-\alpha)y_k$};
+\draw[signal] (a)--(b);
+\draw[signal] (b)--(d);
+\draw[signal] (c)--(d);
+\end{tikzpicture}
+\caption{一次相補の離散更新．上の経路が運動を追い，下の経路が積分のずれを直す．}
+\end{figure}
+
+
+例えば $\tau=0.5$ 秒で0.1秒だけ傾斜観測が誤れば，一次系が取り込むのはその振幅の約18\%である．同じ誤差が2秒続けば約98\%に達する．一定バイアスを事前に引くこの構成は軽いが，運転中に変わるバイアスは学習しない．三次元比較で用いたP型は，傾斜角の差を鉛直方向の外積へ置き換えた局所的な拡張である．
+
+\subsection{Mahony：回転群上の非線形相補フィルタ}
+Mahonyらの明示的相補フィルタ（explicit complementary filter）は，測定方向を直接使う非線形オブザーバである\hyperlink{ref-mahony}{[2]}．本稿の6軸版では $h=\hat R^\mathsf{T}u$ を予測し，外積 $e=m\times h$ を計算する．角速度 $\omega_m-\hat b+k_Pe$ を積分して姿勢を進め，バイアスは $\hat b\leftarrow\hat b-k_I e\Delta t$ とする．外積の大きさは方向誤差の正弦である．ほぼ整列した領域では通常の比例積分補正に一致する．
+
+\[
+ R_{k+1}=R_k\exp\!\left([\omega_m-\hat b+k_Pe]_\times\Delta t\right),\qquad
+ \dot{\hat b}=-k_Ie .
+\]
+なぜ外積を使うのか．方向の不一致を $1-m^\mathsf{T}h$ と測ると，微小回転に対する傾きは両者に直交する軸に現れる．$m\times h$ はこの軸に沿い，大きさ $\sin\phi$ は小さなずれ角 $\phi$ にほぼ等しい．
+\begin{figure}[H]\centering
+\begin{tikzpicture}[box/.style={draw,rounded corners,align=center,text width=3.85cm,minimum height=.95cm,font=\small},signal/.style={->,thick}]
+\node[box] (a) at (0,0) {方向を比較\\$e=m\times h$};
+\node[box] (b) at (5.3,0) {比例補正\\$k_Pe$};
+\node[box] (c) at (0,-1.75) {積分してバイアス推定\\$\dot{\hat b}=-k_Ie$};
+\node[box] (d) at (5.3,-1.75) {補正角速度で姿勢を積分\\$\omega_m-\hat b+k_Pe$};
+\draw[signal] (a)--(b);
+\draw[signal] (a)--(c);
+\draw[signal] (c)--(d);
+\draw[signal] (b)--(d);
+\end{tikzpicture}
+\caption{Mahonyの二つのフィードバック経路．比例項は当該標本に効き，積分項は次の標本にも残る．}
+\end{figure}
+
+
+$k_I=0$ で比例応答を測った後，静止・温度変化のログから積分ゲインを加える．加速度が信用できない間は積分を凍結する．例えば着地の外乱をバイアスとして取り込むと，比力が正常に戻った後も角速度から誤った値を引き続ける．なお二方向が正反対でも外積はゼロになるため，大きく倒立した状態からの起動は静止初期化で扱う．
+
+\subsection{Madgwick：正規化勾配を使う四元数更新}
+原法\hyperlink{ref-madgwick}{[3]}では，単位四元数 $q$ から予測した鉛直と観測鉛直の差をベクトル $f(q)$，そのヤコビアンを $J$ とする．二乗誤差を減らす方向は $-J^\mathsf{T}f$ である．ジャイロによる四元数微分から $\beta J^\mathsf{T}f/\|J^\mathsf{T}f\|$ を引き，一標本進めた四元数を正規化する．勾配がゼロのときはこの項を加えない．以下では勾配を $g_q$ と書く．
+
+\[
+ L(q)=\tfrac12 f(q)^\mathsf{T}f(q),\qquad g_q=\nabla L=J^\mathsf{T}f,\qquad
+ \dot q=\tfrac12 q\otimes(0,\omega)-\beta\,g_q/\|g_q\|.
+\]
+ここでの四元数はスカラー部を先に書く．$q_{k+1}$ は $q_k+\dot q\Delta t$ をそのノルムで割って得る．目的関数は一標本の方向残差から作る．したがって勾配の向きが決まっても，一標本にどれだけ進むかを決める $\beta$ は別に必要となる．
+\begin{figure}[H]\centering
+\begin{tikzpicture}[box/.style={draw,rounded corners,align=center,text width=3.85cm,minimum height=.95cm,font=\small},signal/.style={->,thick}]
+\node[box] (a) at (0,0) {観測と予測の方向差\\$f(q)=R(q)^\mathsf{T}u-m$};
+\node[box] (b) at (5.3,0) {勾配を単位長にする\\$J^\mathsf{T}f/\|J^\mathsf{T}f\|$};
+\node[box] (c) at (0,-1.75) {ジャイロによる変化\\$\dot q_g=q\otimes(0,\omega)/2$};
+\node[box] (d) at (5.3,-1.75) {勾配の $\beta$ 倍を引く\\積分して正規化};
+\draw[signal] (a)--(b);
+\draw[signal] (b)--(d);
+\draw[signal] (c)--(d);
+\end{tikzpicture}
+\caption{Madgwickの更新．方向を決める勾配と，補正速度を決めるゲインを別々に読む．}
+\end{figure}
+
+
+Mahonyでは微小誤差とともに比例補正も小さくなる．一方，正規化勾配では補正速度の尺度を $\beta$ が与えるため，誤差が小さくなったときの振る舞いも試験に含める．本稿は磁気入力を使わず，起動時に得た共通のジャイロバイアスを保持する．$\beta$ の比較には同じ値の $k_P$ を当てるよりも，複数の初期傾斜から戻る時間と定常時の揺れが適している．
+
+\subsection{Fusion：方向フィードバックに棄却と復帰を加える}
+公式実装の名称はFusionであり，Madgwickの学位論文第7章の改訂AHRSに基づく\hyperlink{ref-fusion}{[4]}．ジャイロ角速度に方向誤差から作った補正を足して姿勢を積分する．加速度方向と予測鉛直が角度閾値を超えて食い違うときは補正を棄却する．起動時のゲイン変更と，長期間棄却が続いたときの回復処理を持つ．
+
+小さな傾斜差で通常ゲインを使う区間では，実装の半角係数をまとめると次のように読める．
+\[
+ e=m\times h,\qquad
+ \omega_{\mathrm{use}}=\omega_m-\hat b+\lambda\,G e,\qquad \lambda\in\{0,1\}.
+\]
+$G$ は通常ゲイン，$\lambda$ は観測を使うときに1．v1.3.4では残差の大きさから棄却と回復カウンタを更新する．同じ現在の方向差でも過去の棄却履歴によって結果が変わる．
+\begin{figure}[H]\centering
+\begin{tikzpicture}[box/.style={draw,rounded corners,align=center,text width=3.85cm,minimum height=.95cm,font=\small},signal/.style={->,thick}]
+\node[box] (a) at (0,0) {観測・予測の方向残差\\$m\times h$};
+\node[box] (b) at (5.3,0) {棄却角と復帰カウンタ\\採用または棄却};
+\node[box] (c) at (0,-1.75) {ジャイロ予測\\$\omega_m-\hat b$};
+\node[box] (d) at (5.3,-1.75) {採用した補正を足す\\四元数を更新};
+\draw[signal] (a)--(b);
+\draw[signal] (b)--(d);
+\draw[signal] (c)--(d);
+\end{tikzpicture}
+\caption{Fusionの方向フィードバック．棄却の判断材料はセンサ自身の残差とその履歴である．}
+\end{figure}
+
+
+本稿では初期姿勢を既に与えたので起動処理を省いた．実機で同じ表を再現するには，通常のゲインだけでなく，棄却角，回復設定，起動処理の有無，別モジュールによるバイアス推定の有無を揃える必要がある．急加速を除外できたかと，予測がずれた後に正しい観測を再採用できたかは別の評価量である．
+
+\subsection{VQF：準慣性座標で平滑化してから傾斜を直す}
+VQFはジャイロ積分と傾斜補正を分けて保持する\hyperlink{ref-vqf}{[5]}．まず，機体座標の比力をジャイロ積分で作った準慣性座標へ回す．その三成分を二次の低域通過フィルタに通し，既存の傾斜補正を適用した後，平滑化した方向が世界の鉛直に一致するよう補正回転を更新する．二つの回転を合成したものが6軸姿勢出力である．
+
+ジャイロだけで追う回転を $R_g$，準慣性座標から世界への傾斜補正を $R_i$ と書くと，処理の順序は
+\[
+ a_I=R_g f,\qquad \bar a_I=\mathrm{LPF}(a_I),\qquad
+ v=R_i\bar a_I/\|\bar a_I\|.
+\]
+$v$ を $u$ に重ねる最短回転を $D$ とすると，$R_i\leftarrow D R_i$，出力は $R_iR_g$ となる．世界基準の鉛直は一定なので，準慣性座標で平滑化すれば回転する機体の三軸で直接平均する場合と結果が異なる．
+\begin{figure}[H]\centering
+\begin{tikzpicture}[box/.style={draw,rounded corners,align=center,text width=3.85cm,minimum height=.95cm,font=\small},signal/.style={->,thick}]
+\node[box] (a) at (0,0) {ジャイロを積分\\$R_g$};
+\node[box] (b) at (5.3,0) {比力を回してから平滑化\\$\bar a_I=\mathrm{LPF}(R_g f)$};
+\node[box] (c) at (0,-1.75) {姿勢出力\\$R_iR_g$};
+\node[box] (d) at (5.3,-1.75) {最短回転で鉛直へ\\$R_i\leftarrow D R_i$};
+\draw[signal] (a)--(b);
+\draw[signal] (b)--(d);
+\draw[signal] (d)--(c);
+\draw[signal] (a)--(c);
+\end{tikzpicture}
+\caption{VQFの座標変換．比力の平滑化と姿勢の積分は異なる座標で進む．}
+\end{figure}
+
+
+この順序により，機体の高速回転がそのまま重力方向の平均を乱す効果を減らせる．一方，長く続く並進加速度は低域を通る．時定数を伸ばすと短い外乱への感度は下がるが，低域通過の内部状態に残った外乱の消失も遅くなる．静止・運動時のバイアス推定を有効にする設定と無効にする設定は別々に評価する．
+
+\subsection{MEKF：局所誤差を推定して回転に注入する}
+乗法型拡張カルマンフィルタは，公称姿勢と局所の回転誤差を分離する\hyperlink{ref-mekf}{[6]}\hyperlink{ref-sola}{[7]}．ジャイロで公称姿勢を進める際に，回転誤差・バイアス誤差の共分散も伝播する．観測時には，鉛直に直交する平面上で残差を取り，予測共分散と観測分散からゲインを計算する．推定した小回転を公称姿勢に掛け，バイアスを加算し，誤差の原点を移した座標へ共分散を写す．
+
+\[
+ \nu=U^\mathsf{T}(m-h),\qquad
+ S=C P^- C^\mathsf{T}+V,\qquad
+ \begin{pmatrix}d\\ \Delta b\end{pmatrix}=P^-C^\mathsf{T}S^{-1}\nu .
+\]
+$U$ の二列は予測鉛直に垂直な平面の基底．左辺の上三成分 $d$ は回転角，下三成分 $\Delta b$ は角速度のバイアスであり，単位が異なる．観測分散 $V$ を大きくすれば，同じ残差でも補正は小さくなる．
+\begin{figure}[H]\centering
+\begin{tikzpicture}[box/.style={draw,rounded corners,align=center,text width=3.85cm,minimum height=.95cm,font=\small},signal/.style={->,thick}]
+\node[box] (a) at (0,0) {角速度と雑音モデル\\姿勢と $P^-$ を予測};
+\node[box] (b) at (5.3,0) {残差 $\nu$ と分散 $S$\\接平面の二成分};
+\node[box] (c) at (0,-1.75) {回転へ注入し座標を移す\\$\hat R\leftarrow\hat R\exp([d]_\times)$};
+\node[box] (d) at (5.3,-1.75) {カルマンゲインで分配\\$(d,\Delta b)=K\nu$};
+\draw[signal] (a)--(b);
+\draw[signal] (b)--(d);
+\draw[signal] (d)--(c);
+\draw[signal] (c)--(a);
+\end{tikzpicture}
+\caption{MEKFの一周期．左下から次の予測へ渡すのは，更新した姿勢・バイアスと再設定した共分散である．}
+\end{figure}
+
+
+静止した一姿勢で重力を観測しても，鉛直軸まわりの回転は見えない．この方向を確定した観測として更新しないことが重要である．欠測中も予測共分散を進めるため，再開時のゲインは固定PIと異なり得る．逆に一軸・定常・独立白色雑音の条件では，本文の逆設計によりPIと同じ局所極をもたせられる．この一致は全時刻の共分散や大回転時の動作まで同一であることを意味しない．
+
+\input{yamato.tex}
+
+\input{observer_variants.tex}
+\input{extended_benchmark.tex}
