@@ -35,3 +35,9 @@ jobs:
           python tex/RobotAttitude/code/generate_figures.py
           python tex/RobotAttitude/code/sequence.py
           python tex/RobotAttitude/code/comparison.py
+          python tex/RobotAttitude/code/quaternion_audit.py --output /tmp/quaternion-audit --seeds 10 --seed-start 10
+      - name: Upload quaternion comparison
+        uses: actions/upload-artifact@v4
+        with:
+          name: quaternion-audit
+          path: /tmp/quaternion-audit
