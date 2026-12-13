@@ -18,7 +18,11 @@ def cross_matrix(v):
     return np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
 
 
-def replay(method, gyro, force, weights, *, initial=INITIAL, return_quaternion=False, calibrated=False):
+def replay(method, gyro, force, weights, *, initial=INITIAL, return_quaternion=False,
+           calibrated=False, gate_threshold=None, freeze_bias=False,
+           project_vertical=False, trace=None):
+    if gate_threshold is not None and not calibrated:
+        raise ValueError("NIS requires physically scaled covariance")
     attitude = initial
     bias = gyro[:WINDOW].mean(axis=0)
     # Continuous design r=1, kp=2, ki=1: local steady tilt/bias covariance.
@@ -47,8 +51,24 @@ def replay(method, gyro, force, weights, *, initial=INITIAL, return_quaternion=F
             basis = np.array([e, np.cross(h, e)])
             H = np.column_stack([basis @ cross_matrix(h), np.zeros((2, 3))])
             V = np.eye(2) * measurement_intensity / (DT * weights[k])
-            gain = np.linalg.solve(H @ cov @ H.T + V, H @ cov).T
-            dx = gain @ (basis @ (m - h))
+            innovation = basis @ (m - h)
+            S = H @ cov @ H.T + V
+            nis = float(innovation @ np.linalg.solve(S, innovation))
+            gain = np.linalg.solve(S, H @ cov).T
+            # Two tangent coordinates: chi-square(2) 99% threshold = 9.21034.
+            # Tangent residual alone also vanishes at an antipodal observation.
+            accepted = gate_threshold is None or (nis <= gate_threshold and m @ h > 0)
+            if not accepted:
+                gain[:] = 0
+            if freeze_bias and weights[k] < 0.99:
+                gain[3:] = 0
+            if project_vertical:
+                # Diagnostic ablation, not a general observability-constrained EKF.
+                gain[:3] = (EYE - np.outer(h, h)) @ gain[:3]
+            dx = gain @ innovation
+            if trace is not None:
+                trace.append((bias.copy(), np.diag(cov).copy(), nis, accepted,
+                              float(h @ dx[:3]), np.linalg.norm(gain[:3])))
             attitude = attitude * Rotation.from_rotvec(dx[:3])
             bias = bias + dx[3:]
             A = np.eye(6) - gain @ H
