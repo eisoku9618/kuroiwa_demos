@@ -133,3 +133,116 @@ $q_\Delta=(\cos(\theta/2),\,n\sin(\theta/2))$ である．従って
 \caption{小角度での傾きを同じにした比例補正の角度特性．厳密な180度では外積とAllgeuerの補正は零．大和らの曲線は短い回転側の符号を選んだ片側の値であり，180度では回転軸の符号選択が不連続になり得る．}
 \end{figure}
 Allgeuerらの主な貢献はPI帰還則そのものではなく，姿勢観測の頑健な構成と傾斜・方位の分離にある．外積型の一次相補，Mahonyと同じ角度依存性を持つ場合でも，複数方向の扱い，外乱判定，積分器，初期化によって性能差が生まれる．
+
+\subsection{角速度の帰還とMEKFの姿勢更新を同じ単位で見る}
+\label{subsec:rate-versus-injection}
+両方式の出力は同じ単位四元数であり，どちらもジャイロ予測と観測の残差から姿勢を修正する．相補フィルタは角速度に補正量を足してから積分する．MEKFはジャイロで予測した姿勢に対し，推定した局所回転誤差を注入する．この違いを一標本の回転量に揃えて比較する．
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,block/.style={draw,rounded corners,align=center,text width=2.6cm,minimum height=.9cm,fill=blue!5},covar/.style={block,fill=orange!12},sum/.style={draw,circle,minimum size=.65cm,inner sep=0pt}]
+\node[anchor=west,font=\small\bfseries] at (-.2,1.2) {（a）角速度への帰還};
+\node[block] (e) at (1.4,0) {方向誤差\\$e=m\times h$};
+\node[block] (p) at (4.7,0) {比例ゲイン\\$k_Pe$ [rad/s]};
+\node[sum] (s) at (7.6,0) {$+$};
+\node[block] (g) at (7.6,1.4) {$\omega_m-\hat b$};
+\node[block,text width=3.0cm] (q) at (10.5,0) {四元数積分\\$\hat q_{k+1}$};
+\draw[->] (e)--(p);\draw[->] (p)--(s);\draw[->] (g)--(s);\draw[->] (s)--(q);
+\draw[->] (q.south)--(10.5,-1)--node[below]{予測鉛直} (1.4,-1)--(e.south);
+\node[anchor=west,font=\small\bfseries] at (-.2,-2.1) {（b）MEKFの予測・観測更新};
+\node[block] (e2) at (1.4,-3.6) {観測残差\\$\nu=U^\mathsf T(m-h)$};
+\node[covar] (p2) at (4.7,-3.6) {カルマンゲイン\\$K$};
+\node[covar] (c2) at (4.7,-2.1) {$P^-,Q_d,V$\\共分散伝播};
+\node[block] (d2) at (7.9,-3.6) {回転補正\\$d=K_\theta\nu$ [rad]};
+\node[block] (q2) at (11,-3.6) {回転を合成\\$\hat q^-\otimes\operatorname{Exp}_q(d)$};
+\node[block] (g2) at (11,-2.1) {ジャイロ積分\\$\hat q^-$};
+\node[covar] (b2) at (4.7,-5.2) {バイアス更新\\$K_b\nu$};
+\draw[->] (e2)--(p2);\draw[->] (c2)--(p2);\draw[->] (p2)--(d2);\draw[->] (d2)--(q2);\draw[->] (g2)--(q2);\draw[->] (p2)--(b2);
+\draw[->] (q2.south)--(11,-6.15)--(0,-6.15)--(0,-3.6)--(e2.west);
+\draw[->,dashed] (b2.east)--(13,-5.2)--(13,-2.1)--(g2.east);
+\end{tikzpicture}
+\caption{角速度への帰還とMEKFの回転誤差注入．MEKFの橙色は共分散からのゲイン計算とバイアス更新．図は予測後に観測する標準的な添字の置き方であり，本稿の比較コードでは時刻 $k$ の観測更新後に次の標本へ予測する．いずれも推定姿勢を次の残差計算に用いる．}
+\end{figure}
+
+回転ベクトル $d$ を単位四元数へ写す指数写像を $\operatorname{Exp}_q(d)$ と書く．$\omega=\omega_m-\hat b$ とし，周期内では両方の補正ベクトルを固定して考えると，
+\begin{align*}
+\text{相補：}\quad \hat q_{k+1}
+ &=\hat q_k\otimes\operatorname{Exp}_q((\omega+k_Pe)\Delta t),\\
+\text{MEKF：}\quad\hat q^-_{k+1}
+ &=\hat q_k\otimes\operatorname{Exp}_q(\omega\Delta t),\\
+\hat q^+_{k+1}
+ &=\hat q^-_{k+1}\otimes\operatorname{Exp}_q(K_\theta\nu).
+\end{align*}
+回転の積は一般に可換でないが，$a,b$ が小さいとき
+\[
+ \operatorname{Exp}_q(a)\otimes\operatorname{Exp}_q(b)
+ =\operatorname{Exp}_q\left(a+b+\tfrac12 a\times b
+ +O((\|a\|+\|b\|)^3)\right).
+\]
+従って同一の局所座標・同一時刻で評価し，$K_\theta\nu=k_Pe\Delta t$ となるなら，姿勢更新は一次近似で一致する．二次以降には回転の非可換性，観測を評価する時刻，バイアスの更新順序による差が残る．$k_P$ は連続時間の帰還ゲイン（$1/\mathrm{s}$），$K_\theta$ は一標本での角度補正ゲインであり，そのまま数値を比較してはならない．MEKFの回転補正を $\Delta t$ で割り，一周期の等価補正角速度と見ることもできる．したがって，角速度を補正するか姿勢を直接補正するか自体は本質的な違いではない．
+
+\paragraph{重力一方向で補正ベクトルが一致する条件}
+$U$ を予測鉛直 $h$ に直交する二つの単位列からなる行列とし，$C_\theta=U^\mathsf T[h]_\times$，$\nu=U^\mathsf T(m-h)$ とする．$[h]_\times x=h\times x$ である．このとき
+\[
+ C_\theta^\mathsf T\nu
+ =-[h]_\times UU^\mathsf T(m-h)=m\times h=e .
+\]
+$C_\theta C_\theta^\mathsf T=I_2$ であるから，姿勢事前共分散を $pI_3$，接平面の観測分散を $vI_2$ とした等方な場合，
+\[
+ K_\theta\nu=\frac{p}{p+v}\,e .
+\]
+すなわちカルマン更新も同じ外積方向に補正を加える．この離散補正率を $k_P\Delta t$ に合わせれば一次近似で一致する．方向別の共分散や姿勢・バイアスの相互共分散があれば，MEKFでは補正方向と補正量が変化する．ここに両者の設計上の差が現れる．
+
+\subsection{相補フィルタも誤差を最小化している}
+単一の重力方向について，単位ベクトルの幾何学的な不一致を
+\[
+ J(\hat R)=\tfrac12\|m-\hat R^\mathsf T u\|^2=1-m^\mathsf T h
+\]
+と置く．右から微小回転 $d$ を掛けると，$h'=\exp(-[d]_\times)h\simeq h+[h]_\times d$ であるから，
+\[
+ J(\hat R\exp([d]_\times))-J(\hat R)
+ \simeq -m^\mathsf T[h]_\times d=-(m\times h)^\mathsf T d .
+\]
+従って負の接空間勾配が $e=m\times h$ である．比例帰還はこの幾何学的な観測誤差を減らす方向へ進む更新と解釈できる．静止，正しい観測，バイアスなしなら補正による $\dot J=-k_P\|e\|^2$ である．ただし，実機の観測が外乱で誤っていれば，この目的関数を減らすことと真の姿勢誤差を減らすことは同じではない．PI型全体の安定性はバイアス誤差も含むLyapunov関数で扱う．
+
+MEKFは誤差状態 $\delta x=(\delta\theta,\delta b)$ の事前共分散 $P^-$，局所観測行列 $C$，観測雑音分散 $V$ を使う．独立なガウス雑音と正しい局所線形モデルを仮定すると，観測更新は次の重み付き最小二乗（局所MAP推定）に対応する．
+\[
+ \min_{\delta x}\ 
+ \underbrace{\tfrac12\delta x^\mathsf T(P^-)^{-1}\delta x}_{\text{事前推定から離れる費用}}
+ +\underbrace{\tfrac12(\nu-C\delta x)^\mathsf T
+ V^{-1}(\nu-C\delta x)}_{\text{観測との不一致の費用}} .
+\]
+$P^-,V$ が正定値のとき微分を零と置けば，
+\[
+ ((P^-)^{-1}+C^\mathsf T V^{-1}C)\delta x=C^\mathsf T V^{-1}\nu,
+ \qquad
+ \delta x=P^- C^\mathsf T(CP^-C^\mathsf T+V)^{-1}\nu=K\nu .
+\]
+線形ガウスモデルでは事後平均とMAPが一致し，この更新は平均二乗誤差を最小化する．姿勢の不確かさ，観測の方向別不確かさ，バイアスとの相関，観測欠落後に増えた不確かさをゲインに反映できる．ただし非線形系のMEKFは局所近似であり，大域的な最適性を保証しない．誤った観測モデルや共分散を与えたときに実際の姿勢誤差を最小化する保証もない．
+
+\begin{table}[H]\centering\small
+\begin{tabular}{p{.22\linewidth}p{.31\linewidth}p{.34\linewidth}}
+\hline
+& 非線形相補（固定ゲイン） & MEKF\\\hline
+最小化の見方 & 幾何学的な観測誤差 & 事前誤差と観測残差の重み付き和\\
+補正ゲイン & 設計者が時定数・安定性から設定 & 共分散から逐次計算\\
+補正方向 & 接空間の負勾配 & 不確かさと相関を反映した方向\\
+不確かさの履歴 & 明示的な共分散を持たない & 共分散を伝播する\\
+設計基準 & 安定性・応答速度・帯域 & 局所線形モデルでの推定誤差分散\\\hline
+\end{tabular}
+\caption{最小化と帰還は相反する分類ではない．相補フィルタにも誤差最小化の解釈があり，MEKFにも誤差の帰還経路がある．適応ゲインの相補系では観測の信頼度に応じた重みも使える．}
+\end{table}
+
+\subsection{定常カルマンフィルタはPI相補フィルタになる}
+一軸線形で，真の姿勢 $\theta$，角速度測定 $\omega_m=\dot\theta+b+n_g$，バイアスのランダムウォーク，角度観測 $y=\theta+n_a$ を考える．連続時間雑音強度を $q_g,q_b,r$ とすると，定常カルマン・ビュシーフィルタのゲインは $K=(k_P,-k_I)^\mathsf T$ と表せる．推定器は
+\[
+ \dot{\hat\theta}=\omega_m-\hat b+k_P(y-\hat\theta),\qquad
+ \dot{\hat b}=-k_I(y-\hat\theta).
+\]
+これはPI型の相補オブザーバと同じ式である．定常Riccati方程式の解から
+\[
+ k_I=\sqrt{q_b/r},\qquad
+ k_P=\sqrt{q_g/r+2k_I}
+\]
+となる（詳細は式\eqref{eq:robot-inverse}を導く後節）．既知バイアスなら式\eqref{eq:robot-p}のP型となり，最小分散ゲインは $\sqrt{q_g/r}$ である．すなわち相補フィルタのゲインを雑音特性から選ぶこともできる．ただし，定常，一軸，独立白色雑音という前提のある等価性であり，方向別の不確かさや大きな姿勢変化，時間変動する外乱，欠測・再観測時の非定常ゲインには一般化できない．
+
+\paragraph{ロボットに適用する設計の順序}
+四元数のP型を基準とし，運動学から求めたノミナル加速度を引いて残留比力の信頼度を判定する．バイアスは静止判定や独立した角速度観測で別途更新する経路を検討する．ゲインの初期値はIMUの雑音特性と補償残差の不確かさから決め，固定ゲインでの外乱耐性・ドリフト・再捕捉を確認する．さらに方向別のゲインや接触拘束の統合，共分散の出力が必要であればMEKF等を比較する．これは設計上の提案であり，独立バイアス更新やAllgeuer原法の実機性能を本稿の数値試験で確認したという意味ではない．
