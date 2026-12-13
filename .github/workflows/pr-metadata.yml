@@ -1,0 +1,70 @@
+name: PR metadata
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  english-metadata:
+    name: English PR and commit metadata
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check PR title, description, and commit messages
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+              pr = json.load(f)["pull_request"]
+
+          # Reject kana and CJK ideographs, including half-width kana and
+          # supplementary-plane ideographs. Allow English Unicode punctuation.
+          cjk = re.compile(
+              r"[\u3005-\u3007\u3040-\u30ff\u31f0-\u31ff"
+              r"\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
+              r"\uff66-\uff9f\U0001b000-\U0001b16f"
+              r"\U00020000-\U0002fa1f\U00030000-\U000323af]"
+          )
+          failures = []
+
+          def check(label, value):
+              if cjk.search(value or ""):
+                  failures.append(label)
+
+          check("PR title", pr["title"])
+          check("PR description", pr.get("body"))
+          base, head = pr["base"]["sha"], pr["head"]["sha"]
+          if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base, head)):
+              sys.exit("Invalid commit SHA in pull request event.")
+          # Inspect the entire PR commit range, including commit bodies.
+          # Never interpolate PR text into shell commands or execute PR code.
+          commits = subprocess.check_output(
+              ["git", "log", "-z", "--format=%H%x00%B", f"{base}..{head}"],
+              text=True,
+              encoding="utf-8",
+          ).split("\0")
+          if commits[-1] == "":
+              commits.pop()
+          if len(commits) % 2:
+              sys.exit("Unexpected git log format.")
+          for sha, message in zip(commits[::2], commits[1::2]):
+              check(f"commit {sha[:12]}", message)
+
+          if failures:
+              for label in failures:
+                  print(f"::error::{label} contains Japanese/CJK characters. Write GitHub metadata in English.")
+              sys.exit(1)
+          print("No Japanese/CJK characters found in PR and commit metadata.")
+          PY
