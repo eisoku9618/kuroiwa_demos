@@ -1,24 +1,23 @@
+同じIMUを横向きに短く揺らすと，加速度から求めた鉛直が傾く．その一標本を姿勢にどれだけ反映するか．図2は六方式を，補正を考えるときの三つの入口から整理したものである．
+
 \begin{figure}[H]\centering
-\begin{tikzpicture}[font=\small,question/.style={draw,rounded corners,align=center,fill=black!4,text width=4.7cm,minimum height=.98cm},leaf/.style={draw,align=center,text width=4.65cm,minimum height=.98cm}]
-\node[question] (q1) at (0,0) {姿勢の誤差共分散から\\観測ゲインを計算するか};
-\node[leaf] (a1) at (6,0) {MEKF\\乗法型拡張カルマンフィルタ};
-\node[question] (q2) at (0,-1.65) {準慣性座標で比力を平滑化し，\\傾斜修正回転を求めるか};
-\node[leaf] (a2) at (6,-1.65) {VQF\\準慣性座標での加速度低域通過};
-\node[question] (q3) at (0,-3.3) {正規化した目的関数の勾配で\\四元数微分を修正するか};
-\node[leaf] (a3) at (6,-3.3) {Madgwick 原法\\勾配降下による方向補正};
-\node[question] (q4) at (0,-4.95) {一軸で高域・低域の伝達関数の\\和を1にして設計するか};
-\node[leaf] (a4) at (6,-4.95) {一次相補\\線形相補フィルタ};
-\node[question] (q5) at (0,-6.6) {方向誤差を角速度に戻す\\非線形フィードバック};
-\node[leaf] (a5) at (6,-6.6) {Mahony\\非線形相補フィルタ（外積・PI）};
-\node[leaf] (a6) at (6,-8.05) {Fusion\\改訂AHRS（外積・棄却・復帰）};
-\foreach \a/\b in {q1/a1,q2/a2,q3/a3,q4/a4}
-  \draw[->] (\a)--node[above,font=\scriptsize]{はい}(\b);
-\foreach \a/\b in {q1/q2,q2/q3,q3/q4,q4/q5}
-  \draw[->] (\a)--node[right,font=\scriptsize]{いいえ}(\b);
-\draw[->] (q5)--(a5);
-\draw[->] (q5.south)|-(a6.west);
+\begin{tikzpicture}[font=\small,group/.style={draw,rounded corners,fill=blue!5,align=center,text width=3.6cm,minimum height=1.45cm},example/.style={align=left,text width=6.35cm},common/.style={draw,rounded corners,align=center,fill=black!4,text width=10.2cm,minimum height=.9cm}]
+\node[common] (root) at (3.55,0) {\textbf{ジャイロと加速度計をどう組み合わせるか}};
+\node[group] (a) at (0,-1.65) {\textbf{周波数で分ける}\\速い変化と遅い変化を\\どちらに任せるか};
+\node[group] (b) at (0,-3.65) {\textbf{ずれを戻す}\\予測した鉛直を\\どれだけ観測に近づけるか};
+\node[group] (c) at (0,-5.75) {\textbf{誤差を小さくする}\\何の誤差を，どんな基準で\\小さくするか};
+\node[example] (aa) at (5.55,-1.65) {\textbf{一次相補}：速い回転はジャイロ，ゆっくりした傾斜補正は加速度計．\\\textbf{VQF}：回転を取り除いた座標で，加速度の低周波成分を取り出す．};
+\node[example] (bb) at (5.55,-3.65) {\textbf{Mahony}：方向のずれを角速度に戻し，積分でバイアスも直す．\\\textbf{Fusion}：方向のずれを角速度に戻す．信頼しにくい観測は一時棄却する．};
+\node[example] (cc) at (5.55,-5.75) {\textbf{Madgwick}：予測と観測の方向誤差が小さくなる向きへ進む（勾配降下）．\\\textbf{MEKF}：予測と観測の不確かさで重みを決める（局所線形化したカルマン更新）．};
+\coordinate (spine) at (-2.55,0);
+\draw (root.west) -- (spine) -- (spine |- c.west);
+\foreach \n in {a,b,c} \draw[->] (spine |- \n.west) -- (\n.west);
+\foreach \p/\q in {a/aa,b/bb,c/cc} \draw[->] (\p.east)--(\q.west);
+\node[common] at (3.55,-7.45) {\textbf{共通の実装：時間領域で逐次更新}\\今回の六方式は，どれもIMUの標本が届くたびに姿勢を更新する．};
 \end{tikzpicture}
-\caption{傾斜の主な更新則から六方式を見分けるフローチャート．右の上段は手法名，下段は原著の名称または処理の説明である．分岐は本文で比較する実装に対する識別手順である．}
+\caption{傾斜補正の設計を理解するための三つの見方．各方式を，特徴が最も読み取りやすい入口に一度ずつ置いた．}
 \end{figure}
 
-「周波数領域」は入力の帯域分担を記述する視点，「フィードバック」は予測と観測の誤差を戻す構造を指す．両者は併用できる．例えば一次相補の二経路表示と比例フィードバック表示は式\eqref{eq:robot-p}と式\eqref{eq:robot-transfer}で結び付く\hyperlink{ref-cf}{[1]}．Fusionも公式資料でフィードバックを用いる相補フィルタと説明されている\hyperlink{ref-fusion}{[4]}．図では姿勢の補正を分類しており，VQFがバイアス推定に内部カルマンフィルタを用いる構成も含められる\hyperlink{ref-vqf}{[5]}．
+\textbf{周波数と時間．}「周波数で分ける」は，どの速さの変化を通すかという設計を表す．例えば一次相補は周波数応答の和が1になるよう設計でき，同じフィルタを時間領域では「前回の推定に誤差の一部を戻す」一行の更新として実装できる（式\eqref{eq:robot-p}，\eqref{eq:robot-transfer}）\hyperlink{ref-cf}{[1]}．VQFでは低域通過に加え，どの座標系で平滑化するかが重要になる\hyperlink{ref-vqf}{[5]}．
+
+\textbf{フィードバックと誤差最小化．}フィードバックは誤差を推定に戻す構造をいう．Mahonyは非線形相補フィルタ\hyperlink{ref-mahony}{[2]}，Fusionも公式にはフィードバックを用いる相補フィルタである\hyperlink{ref-fusion}{[4]}．MadgwickとMEKFにも誤差を戻す経路があるが，補正量の決め方が違う．Madgwickはその標本での方向の不一致を減らす勾配を使う\hyperlink{ref-madgwick}{[3]}．MEKFは予測誤差と観測雑音の共分散に基づき，線形化した誤差モデルで更新後の平均二乗誤差を小さくするゲインを使う\hyperlink{ref-mekf}{[6]}\hyperlink{ref-sola}{[7]}．
