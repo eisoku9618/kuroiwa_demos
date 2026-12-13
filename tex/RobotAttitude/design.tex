@@ -23,6 +23,55 @@
 
 次に機体を静止させ，初期推定だけが10度ずれている場合を考える．$e=\hat\theta-\theta$ とすると $u_g=\dot\theta,\ y=\theta$ なので式\eqref{eq:robot-p}から $\dot e=-e/\tau$，したがって $e(t)=e(0)\exp(-t/\tau)$．1秒後の誤差は3.68度，3秒後は0.50度である．反対に，推定は正しく加速度観測だけが持続的に10度傾くと，1秒後には偽の傾きが6.32度入る．同じ時定数が，初期誤差を消す速さと，外乱を取り込む速さを決める．
 
+
+\subsection{時定数は何をゼロにする速さか}
+\label{sec:time-constant-target}
+\textbf{一次相補の時定数 $\tau$ は，観測した傾斜との食い違いを戻す帰還の速さを決める．真の姿勢との誤差が必ずゼロになる時間ではない．}
+この二つを区別するため，真の傾斜を $\theta$，残留ジャイロバイアスを $\delta b=b-\hat b$，加速度補償後も残る見かけの傾斜誤差を $d_a$ と定める．雑音を省いた一軸モデルでは $y=\theta+d_a$，$u_g=\dot\theta+\delta b$ である．
+\[
+ e_{\rm true}=\hat\theta-\theta,\qquad
+ e_{\rm obs}=\hat\theta-y=e_{\rm true}-d_a .
+\]
+信頼度 $w$ を用いる比例帰還は次式を与える．
+\begin{align*}
+ \dot{\hat\theta}&=\dot\theta+\delta b-\frac{w}{\tau}e_{\rm obs},\\
+ \dot e_{\rm true}&=-\frac{w}{\tau}e_{\rm true}+\delta b+\frac{w}{\tau}d_a,\\
+ \dot e_{\rm obs}&=-\frac{w}{\tau}e_{\rm obs}+\delta b-\dot d_a .
+\end{align*}
+従って $w>0$ が一定なら，両誤差の同次方程式の時定数は $\tau_{\rm eff}=\tau/w$ である．一定の $\delta b,d_a$ に対する真の誤差は
+\[
+ e_{\rm true}(t)=e_\infty+(e_{\rm true}(0)-e_\infty)e^{-t/\tau_{\rm eff}},
+ \qquad e_\infty=\tau_{\rm eff}\delta b+d_a .
+\]
+\begin{itemize}
+\item 正しい重力観測 ($d_a=0$)，残留バイアスなし，$w=1$ なら観測誤差と真の傾斜誤差は一致し，$\tau$ 秒で初期値の $1/e\simeq37\%$ になる．
+\item 観測が誤っていれば，観測残差がゼロになっても真の姿勢は正しいとは限らない．例えば $d_a=10$ 度，$\delta b=0$ なら，観測誤差はゼロへ，真の誤差は10度へ近づく．
+\item 残留バイアスがあれば，真の誤差も観測誤差も一般にゼロではなく，定常偏差に収束する．$w=0$ の間は観測による収束がなく，ジャイロの残留バイアスで誤差が増え得る．
+\end{itemize}
+したがって $\tau$ は初期誤差を厳密にゼロにする有限時間ではなく，同次応答（または定常値との差）の減衰尺度である．加速度観測の信頼度が時間変動する場合，同次誤差の残留率は $\exp(-\int_0^t w(s)\,ds/\tau)$ であり，固定の実効時定数を仮定できない．
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=1.65cm,y=.36cm,font=\small]
+\draw[->] (0,0)--(5.55,0) node[right] {$t/\tau$};
+\draw[->] (0,0)--(0,11.5) node[above]{真の傾斜誤差 [度]};
+\foreach \t in {1,2,3,4,5}{\draw (\t,0)--(\t,-.18) node[below]{\t};}
+\foreach \v in {2,4,6,8,10}{\draw[gray!30] (0,\v)--(5,\v);\node[left] at (0,\v){\v};}
+\draw[thick,blue,domain=0:5,samples=81] plot (\x,{10*exp(-\x)});
+\draw[thick,orange!85!black,domain=0:5,samples=81] plot (\x,{10*(1-exp(-\x))});
+\draw[dashed] (1,0)--(1,10);
+\fill[blue] (1,3.6788) circle (1.6pt);
+\fill[orange!85!black] (1,6.3212) circle (1.6pt);
+\node[anchor=west,blue] at (1.15,3.2){3.68度};
+\node[anchor=west,orange!85!black] at (1.15,6.0){6.32度};
+\node[anchor=west,orange!85!black] at (2.05,8.0){誤った観測へ引かれる};
+\node[anchor=west,blue] at (2.05,1.9){正しい観測で誤差を戻す};
+\end{tikzpicture}
+\caption{同じ時定数でも真の姿勢への応答は逆になる．青：初期真値誤差10度，正しい観測．橙：初期真値誤差ゼロ，観測だけ10度ずれる．両方とも残留バイアスなし，$w=1$ の一軸小角度モデル．}
+\end{figure}
+
+三次元の比例型では，静止・正しい観測・残留バイアスなしなら，予測鉛直と観測鉛直のなす角 $\varphi$ は $\dot\varphi=-k_P w\sin\varphi$ に従う（$0<\varphi<\pi$）．小角度でのみ $\dot\varphi\simeq-\varphi/\tau_{\rm eff}$ となる．重力軸まわりの絶対方位はこの帰還で観測できないので，姿勢全体の三自由度をゼロへ収束させる時定数ではない．また，真の回転に対するジャイロの追従時間や，ジャイロバイアスそのものの推定時定数でもない．
+バイアスも含めた真の誤差の極配置と，MEKFの誤差状態の収束尺度は後節（\ref{sec:true-error-modes}節）で扱う．
+
 \subsection{最小分散という条件を足すと，時定数が一つに決まる}
 角速度と傾斜観測に独立な零平均の連続白色雑音を仮定し，その強度をそれぞれ $q_g>0,\ r>0$ とする．どちらも一標本の分散とは区別する．推定誤差には，ジャイロ雑音がそのまま，加速度由来の角度雑音が $k$ 倍で入る．誤差分散 $P$ の時間変化は $\dot P=-2kP+q_g+k^2r$ となる．
 \begin{enumerate}
