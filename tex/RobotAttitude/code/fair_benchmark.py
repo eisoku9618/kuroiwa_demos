@@ -130,7 +130,22 @@ def estimate(name, gyro, force, weights, initial, shared, initial_sigma):
     return replay(name, gyro, force, weights, **kw)
 
 
+def check_compensation():
+    # Same seed and trajectory: exact subtraction must recover the clean signal.
+    _, _, _, clean, _ = dataset(0, "rotation")
+    _, _, _, raw, _ = dataset(0, "translation")
+    _, _, _, ideal, _ = dataset(0, "perfect_compensation")
+    _, _, _, residual, _ = dataset(0, "residual10")
+    assert np.allclose(ideal, clean, rtol=0, atol=1e-12)
+    assert np.allclose(residual - clean, 0.1 * (raw - clean), rtol=0, atol=1e-12)
+    _, _, _, disturbed, _ = dataset(0, "unexpected")
+    weights, _ = norm_weights(disturbed)
+    # The large oblique disturbance should reduce norm confidence.
+    assert np.mean(weights[(TIME >= 5.2) & (TIME < 5.8)]) < 0.2
+
+
 def run(output, seeds, seed_start):
+    check_compensation()
     output.mkdir(parents=True, exist_ok=True)
     rows = []
     # Separate short and long test conditions; no tuning on these seeds.
