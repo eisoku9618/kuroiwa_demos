@@ -90,7 +90,7 @@ Mahony & $m\times h$（複数方向なら重み付き和） & $\dot{\hat b}=-k_I
 大和ら & $\eta=\operatorname{vec}(q_\Delta)$ & $\dot z=\eta$，$z$ を加算\\
 Allgeuerら & $2q_{\Delta,0}q_{\Delta,v}$ & $\dot{\hat b}=-k_I e$\\\hline
 \end{tabular}
-\caption{全方式とも角速度に比例帰還し，四元数を積分する．大和らは原著では9軸，AllgeuerらとMahonyには6軸の構成もある．}
+\caption{全方式とも角速度に比例フィードバックし，四元数を積分する．大和らは原著では9軸，AllgeuerらとMahonyには6軸の構成もある．}
 \end{table}
 
 \subsection{大角度の誤差を戻す強さは同じか}
@@ -114,5 +114,5 @@ $q_\Delta=(\cos(\theta/2),\,n\sin(\theta/2))$ である．従って
 \end{tikzpicture}
 \caption{小角度での傾きを同じにした比例補正の角度特性．厳密な180度では外積とAllgeuerの補正は零．大和らの曲線は短い回転側の符号を選んだ片側の値であり，180度では回転軸の符号選択が不連続になり得る．}
 \end{figure}
-Allgeuerらの主な貢献はPI帰還則そのものではなく，姿勢観測の頑健な構成と傾斜・方位の分離にある．外積型の一次相補，Mahonyと同じ角度依存性を持つ場合でも，複数方向の扱い，外乱判定，積分器，初期化によって性能差が生まれる．
+Allgeuerらの主な貢献はPIフィードバック則そのものではなく，姿勢観測の頑健な構成と傾斜・方位の分離にある．外積型の一次相補，Mahonyと同じ角度依存性を持つ場合でも，複数方向の扱い，外乱判定，積分器，初期化によって性能差が生まれる．
 
